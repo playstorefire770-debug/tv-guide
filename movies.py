@@ -265,17 +265,26 @@ def tubi(s, old):
 
 # ---- together ----
 
+def alike(t, u):
+    """The same name: also the same title? A service often gives the year of its copy or of the last season, so the length counts more than the year."""
+    exact = same(t.name) == same(u.name)
+    if t.show:   # a remake with its own number of seasons, from the same service, stays apart
+        return exact or not (t.year and u.year) or abs(t.year - u.year) < 3
+    far, off = abs(t.year - u.year) if t.year and u.year else 0, abs(t.minutes - u.minutes)
+    return off <= 2 or exact and (far < 2 or far <= 6 and off <= 6 or not (t.year and u.year) and off < 10)
+
+
 def merge(lists):
-    """Every title once. The same name counts as the same title when the years are at most one apart, or when a year is missing and the length fits."""
+    """Every title once."""
     by, out = {}, []
     for titles in lists:
         for t in sorted(titles, key=lambda t: -t.score):
-            l = by.setdefault((same(t.name), t.show), [])
+            l = by.setdefault((same(t.name).replace(" ", ""), t.show), [])
             for u in l:
-                if abs(t.year - u.year) < 2 if t.year and u.year else t.show or abs(t.minutes - u.minutes) < 10:
+                if alike(t, u):
                     if t.refs[0][0] not in [r[0] for r in u.refs]:
                         u.refs.append(t.refs[0])
-                    u.year, u.rating, u.poster, u.about = u.year or t.year, u.rating or t.rating, u.poster or t.poster, u.about or t.about
+                    u.year, u.rating, u.poster, u.about = min(t.year or 9999, u.year or 9999) % 9999, u.rating or t.rating, u.poster or t.poster, u.about or t.about
                     u.spanish, u.score = u.spanish and t.spanish, max(u.score, t.score) + (5000 if t.refs[0][0] == "X" else 0)
                     break
             else:

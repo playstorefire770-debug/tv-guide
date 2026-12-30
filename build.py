@@ -1,5 +1,5 @@
 """Makes the shared TV guide: python build.py <output folder>. Writes guide.json and details.json there, or nothing at all (exit 1)."""
-import email.utils, gzip, http.client, json, os, re, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid, zlib
+import email.utils, gzip, http.client, json, os, re, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, uuid, zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -11,6 +11,7 @@ PLEX = env("GUIDE_PLEX", "https://epg.provider.plex.tv")
 TUBI_LIST = env("GUIDE_TUBI_LIST", "https://raw.githubusercontent.com")
 TUBI = env("GUIDE_TUBI", "https://tubitv.com")
 XUMO = env("GUIDE_XUMO", "https://valencia-app-mds.xumo.com")
+ROKU = env("GUIDE_ROKU", "https://app.roku.com")
 OLD = env("GUIDE_OLD", "")
 
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -416,6 +417,100 @@ def xumo(s, old):
     return {}
 
 
+def name_key(s):
+    """The same channel at another service: how it is written doesn't matter."""
+    s = "".join(c for c in unicodedata.normalize("NFD", (s or "").lower()) if not unicodedata.combining(c)).replace("&", " and ")
+    s = re.sub(r"\b24\s*[/x]\s*7\b|\s+(?:presented )?by\s.*$|\(.*?\)", " ", re.sub(r"['’.!]", "", s))
+    return re.sub(r"[^a-z0-9+]+", "", re.sub(r"\b(?:the|tv|channel|network|and|usa|show|plus|live|free)\b", " ", s))
+
+
+def roku(s, old):
+    """The channels that are free, not copy-protected, and that no other service here has."""
+    today = NOW // 86400
+    have = {name_key(c.get("name")) for k in "pt" for c in (old.get(k) or {}).get("data") or [] if k == "p" or c.get("on")}
+    have |= {name_key(c.get("title")) for c in ((old.get("x") or {}).get("MediaContainer") or {}).get("Channel") or []}
+    known, no = {c["id"]: c for c in (old.get("r") or {}).get("data") or []}, dict(old.get("rx") or {})
+    part = lambda i: ROKU + "/api/v2/homescreen/content/" + urllib.parse.quote("https://content.sr.roku.com/content/v1/roku-trc/" + i, safe="")
+    stations = {}
+    for c in s.get(ROKU + "/api/v2/epg").get("collections") or []:
+        t = (c.get("features") or {}).get("station") or {}
+        i = (t.get("meta") or {}).get("id") or ""
+        if t.get("providerId") == "rokuavod" and re.fullmatch(r"[0-9a-f]{32}", i) and t.get("title"):
+            stations.setdefault(i, t)
+    some(stations)
+    ask, out = [], {}
+    for i, t in stations.items():
+        if not have or name_key(t["title"]) in have:
+            continue
+        if i in known and today - known[i].get("day", 0) < 7:
+            out[i] = known[i]
+        elif today - no.get(i, 0) >= 7:
+            ask.append(i)
+
+    def look(i):
+        d, t = s.get(part(i)), stations[i]
+        v = (d.get("viewOptions") or [{}])[0]
+        videos = (v.get("media") or {}).get("videos") or []
+        if v.get("license") != "Free" or not videos or any(q.get("drmAuthentication") or q.get("videoType") != "HLS" for q in videos):
+            no[i] = today
+            return
+        kinds = [g.lower() for g in d.get("genres") or []] + [c.split("-v2-")[-1].replace("cat-epg-neighborhood-", "").replace("-", " ") for c in d.get("categories") or [] if c.startswith("cat-epg-neighborhood")]
+        art = ((t.get("imageMap") or {}).get("gridEpg") or {}).get("path") or ""
+        out[i] = {"id": i, "name": t["title"].strip(), "num": int(t["displayNumber"]) if str(t.get("displayNumber") or "").isdigit() else 0, "logo": art, "about": cut(d.get("description")), "kinds": list(dict.fromkeys(kinds))[:12], "day": today}
+    for i in s.each(ask, look):
+        if i in known:
+            out[i] = known[i]
+    taken, data = set(), []
+    for c in sorted(out.values(), key=lambda c: (c["num"], c["name"])):   # some are there twice
+        k = name_key(c["name"])
+        if k not in taken:
+            taken.add(k)
+            data.append(c)
+    when = datetime.fromtimestamp(FROM * 60, timezone.utc)
+    before, titles, wanted, series = old.get("shows") or {}, {}, {}, {}
+
+    def schedule(i):
+        rows = []
+        for v in s.get(f"{ROKU}/api/v2/epg/schedule?ref=epg&tpl_date={when:%Y-%m-%d}&tpl_hour={when:%H}&tpl_stationId={i}").get("view") or []:
+            o = (v.get("features") or {}).get("otaOptions") or {}
+            if o.get("start") and o.get("end") and o["end"] // 60 > FROM and o["start"] // 60 < TO:
+                rows.append((o["start"], o["end"], o.get("rokuId") or ""))
+        wanted[i] = rows
+    for i in s.each([c["id"] for c in data], schedule):
+        s.missing.add("r:" + i)
+    had = {(k[2:], r[0]): r for k, l in before.items() if k.startswith("r:") for r in l}
+
+    def title(p):
+        d = s.get(part(p))
+        up, sid = "", ((d.get("series") or {}).get("meta") or {}).get("id")
+        if sid:
+            if sid not in series:
+                series[sid] = s.get(part(sid)).get("title") or ""
+            up = series[sid]
+        titles[p] = (up or d.get("title") or "", (d.get("title") or "") if up and up != d.get("title") else "", d.get("description") or "")
+    s.each(sorted({p for i, l in wanted.items() for a, _, p in l if p and (i, a // 60) not in had}), title)
+    names = {c["id"]: c["name"] for c in data}
+    for i, l in wanted.items():
+        for a, b, p in l:
+            r = had.get((i, a // 60))
+            t = titles.get(p) or ((r[2], r[3], "") if r else (names[i], "", ""))
+            s.add(i, a, b, *t)
+    # does a visitor without an account get a stream? The TV app asks the same way
+    if data:
+        try:
+            jar = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+            def go(path, body=None, head={}):
+                with jar.open(urllib.request.Request(ROKU + path, body, {"User-Agent": AGENT, "Accept": "application/json", **head}), timeout=TIMEOUT) as a:
+                    return json.loads(a.read())
+            play = go(part(data[0]["id"])[len(ROKU):])["viewOptions"][0]["playId"]
+            c = go("/api/v1/csrf")
+            j = go("/api/v3/playback", json.dumps({"rokuId": data[0]["id"], "playId": play, "mediaFormat": "m3u", "drmType": "widevine", "quality": "hd", "providerId": "rokuavod"}).encode(), {"Content-Type": "application/json", "csrf-token": c.get("csrf") or c.get("csfr") or ""})
+            s.say("a stream for a visitor: " + ("yes" if j.get("url") and not j.get("drm") else "no"))
+        except (OSError, http.client.HTTPException, *BAD_SHAPE) as e:
+            s.say(f"a stream for a visitor: {type(e).__name__} {e}"[:120])
+    return {"r": {"data": data}, "rx": no}
+
+
 # ---- Together ----
 
 def old_file(name):
@@ -453,7 +548,7 @@ def main(folder):
     was = old_file("")
     old = was or {}
     notes = old_file("details.json") or {} if old else {}
-    kinds = [(Service("p", "Pluto"), pluto, "p", "pc"), (Service("x", "Plex"), plex, "x", "xc"), (Service("t", "Tubi"), tubi, "t"), (Service("m", "Xumo"), xumo)]
+    kinds = [(Service("p", "Pluto"), pluto, "p", "pc"), (Service("x", "Plex"), plex, "x", "xc"), (Service("t", "Tubi"), tubi, "t"), (Service("m", "Xumo"), xumo), (Service("r", "Roku"), roku, "r", "rx")]
 
     def run(k):
         s, ask = k[:2]
@@ -467,7 +562,7 @@ def main(folder):
             while t.tb_next:
                 t = t.tb_next
             return {}, f"unexpected answer ({type(e).__name__}: {e}, line {t.tb_lineno})"[:200]
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(5) as pool:
         answers = list(pool.map(run, kinds))
     if all(error for _, error in answers):
         for (s, *_), (_, error) in zip(kinds, answers):
@@ -475,7 +570,7 @@ def main(folder):
         print("Nothing published: no service answered")
         return 1
 
-    guide = {"v": 1, "at": NOW * 1000, "to": TO * 60000, "p": {"data": []}, "pc": {"data": []}, "x": {"MediaContainer": {"Channel": []}}, "xc": [], "t": {"data": []}}
+    guide = {"v": 1, "at": NOW * 1000, "to": TO * 60000, "p": {"data": []}, "pc": {"data": []}, "x": {"MediaContainer": {"Channel": []}}, "xc": [], "t": {"data": []}, "r": {"data": []}, "rx": {}}
     rows, texts = {}, {}
     for (s, _, *names), (part, error) in zip(kinds, answers):
         if error:
@@ -486,7 +581,7 @@ def main(folder):
             s.rows, s.texts = {}, {}
             left = keep_old(s.rows, s.texts, old, notes, lambda k: k.startswith(s.key + ":"))
             # the channels of the first two stay even when their old shows are over: those lists must never go empty
-            if names and old.get(names[0]) and (left or s.key in "px"):
+            if names and old.get(names[0]) and (left or s.key in "pxr"):
                 part = {n: old[n] for n in names if n in old}
             s.say(f"FAILED, {error}; " + (f"the old part stays, {left} shows aren't over" if left else "no old shows left to keep"))
         elif s.missing:
@@ -498,7 +593,7 @@ def main(folder):
     guide["shows"] = {k: [r for _, r in sorted(l.items())] for k, l in rows.items() if l}
     details = {"at": guide["at"], "d": {k: [[a, t] for a, t in sorted(l.items())] for k, l in texts.items() if l}}
 
-    lists = {"p": guide["p"]["data"], "x": guide["x"]["MediaContainer"]["Channel"], "t": [c for c in guide["t"]["data"] if c["on"]]}
+    lists = {"p": guide["p"]["data"], "x": guide["x"]["MediaContainer"]["Channel"], "t": [c for c in guide["t"]["data"] if c["on"]], "r": guide["r"]["data"]}
     for s, *_ in kinds:
         mine = [l for k, l in guide["shows"].items() if k.startswith(s.key + ":")]
         s.say(f"{len(lists.get(s.key, mine))} channels, {sum(map(len, mine))} shows, {s.requests} requests")
