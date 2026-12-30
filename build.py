@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 env = os.environ.get
 BOOT = env("GUIDE_PLUTO_BOOT", "https://boot.pluto.tv")
 PLEX_USER = env("GUIDE_PLEX_USER", "https://plex.tv")
+PLEX_PAGE = env("GUIDE_PLEX_PAGE", "https://watch.plex.tv/")
 PLEX = env("GUIDE_PLEX", "https://epg.provider.plex.tv")
 TUBI_LIST = env("GUIDE_TUBI_LIST", "https://raw.githubusercontent.com")
 TUBI = env("GUIDE_TUBI", "https://tubitv.com")
@@ -308,7 +309,19 @@ def pluto(s, old):
 def plex(s, old):
     def new_session():
         me = str(uuid.uuid4())
-        j = s.get(PLEX_USER + "/api/v2/users/anonymous", {"Accept": "application/json", "X-Plex-Client-Identifier": me}, b"")
+        ask = {"Accept": "application/json", "Content-Type": "application/json", "X-Plex-Client-Identifier": me, "X-Plex-Product": "Plex Mediaverse", "X-Plex-Provider-Version": "7.2"}
+        try:
+            j = s.get(PLEX_USER + "/api/v2/users/anonymous", ask, b"")
+        except Fail as e:
+            if e.code not in (400, 403, 404, 422) or s.stop:
+                raise
+            s.say(f"the plain question for a guest pass: {e}. Again, by way of their page")
+            try:
+                with urllib.request.urlopen(urllib.request.Request(PLEX_PAGE, headers={"User-Agent": AGENT}), timeout=TIMEOUT) as page:
+                    cookies = "; ".join(c.split(";")[0] for c in page.headers.get_all("Set-Cookie") or [])
+            except (OSError, http.client.HTTPException) as x:
+                raise Fail(f"their page: {x}"[:120])
+            j = s.get(PLEX_USER + "/api/v2/users/anonymous", {**ask, "Origin": "https://watch.plex.tv", "Referer": "https://watch.plex.tv/", **({"Cookie": cookies} if cookies else {})}, b"")
         return PLEX, {"Accept": "application/json", "X-Plex-Token": j["authToken"], "X-Plex-Client-Identifier": me, "X-Plex-Product": "Plex Mediaverse", "X-Plex-Provider-Version": "7.2"}
     s.new_session = new_session
     channels = []
