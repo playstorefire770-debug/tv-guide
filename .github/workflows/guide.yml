@@ -1,1 +1,37 @@
-
+name: guide
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: guide
+  cancel-in-progress: false
+jobs:
+  guide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Ask the services
+        env:
+          GUIDE_OLD: https://raw.githubusercontent.com/${{ github.repository }}/data/guide.json
+        run: python build.py "$RUNNER_TEMP/out"
+      - name: Publish as the only commit of the branch data
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          guide=$(git hash-object -w "$RUNNER_TEMP/out/guide.json")
+          details=$(git hash-object -w "$RUNNER_TEMP/out/details.json")
+          tree=$(printf '100644 blob %s\t%s\n' "$details" details.json "$guide" guide.json | git mktree)
+          commit=$(git commit-tree "$tree" -m "Guide")
+          git push --force origin "$commit:refs/heads/data"
