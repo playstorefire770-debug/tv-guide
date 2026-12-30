@@ -1,0 +1,37 @@
+name: movies
+on:
+  schedule:
+    - cron: "43 8 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["movies.py", ".github/workflows/movies.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: movies
+  cancel-in-progress: false
+jobs:
+  movies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Ask the services
+        env:
+          MOVIES_OLD: https://raw.githubusercontent.com/${{ github.repository }}/movies/memory.json
+        run: python movies.py "$RUNNER_TEMP/out"
+      - name: Publish as the only commit of its branch
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/out"
+          branch=movies-log; [ -f index.json ] && branch=movies
+          git init -q -b $branch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "Movies"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" $branch
