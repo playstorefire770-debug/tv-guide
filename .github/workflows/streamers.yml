@@ -1,0 +1,33 @@
+name: streamers
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["streamers.py", ".github/workflows/streamers.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: streamers
+  cancel-in-progress: false
+jobs:
+  streamers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read the names
+        run: |
+          mkdir -p "$RUNNER_TEMP/old"
+          if git fetch -q --depth 1 origin streamers; then for f in streamers.json memory.json; do git show FETCH_HEAD:$f > "$RUNNER_TEMP/old/$f" || true; done; fi
+          python3 streamers.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/out"
+      - name: Publish as the only commit of its branch
+        run: |
+          cd "$RUNNER_TEMP/out" 2>/dev/null || { echo "Nothing to publish"; exit 0; }
+          git init -q -b streamers
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -q -m "Streamers"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" streamers
