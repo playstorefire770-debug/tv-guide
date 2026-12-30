@@ -54,7 +54,7 @@ def category(kinds, spanish, year, show):
 
 
 class Title:
-    __slots__ = ("name", "year", "minutes", "rating", "poster", "refs", "kinds", "spanish", "score", "about", "show")
+    __slots__ = ("name", "year", "minutes", "rating", "poster", "refs", "kinds", "spanish", "score", "about", "show", "web")
 
     def __init__(self, name, year, minutes, rating, poster, ref, kinds, spanish, score, about, show):
         self.name, self.year, self.minutes, self.rating, self.poster, self.refs = name.strip(), year, minutes, rating or "", poster, [ref]
@@ -338,15 +338,19 @@ def main(folder):
             if t.show != show:
                 continue
             if show:   # the episodes of all its places together, each once
-                rows = {}
+                rows, web = {}, {}
                 for r in t.refs:
                     for e in episodes.get(r) or []:
-                        rows.setdefault((e[0], e[1]) if e[1] else (e[0], same(e[2])), e)
+                        k = (e[0], e[1]) if e[1] else (e[0], same(e[2]))
+                        rows.setdefault(k, e)
+                        if e[4][0] == "X":   # the copy that a browser may play, for the Watch page
+                            web.setdefault(k, e[4])
                 if not rows:
                     continue
                 seasons = {}
-                for e in sorted(rows.values(), key=lambda e: (e[0], e[1])):
-                    seasons.setdefault(e[0], []).append([e[1], e[2], e[3], e[4], re.sub(r"\s+", " ", e[5]).strip()[:160]])
+                for k, e in sorted(rows.items(), key=lambda x: (x[1][0], x[1][1])):
+                    seasons.setdefault(e[0], []).append([e[1], e[2], e[3], e[4], re.sub(r"\s+", " ", e[5]).strip()[:160]] + ([web[k]] if web.get(k, e[4]) != e[4] else []))
+                t.web = bool(web)
                 t.minutes = len(seasons)
                 shards.setdefault(zlib.crc32(t.refs[0].encode()) % SHARDS, {})[t.refs[0]] = [[n, l] for n, l in seasons.items()]
             boxes[category(t.kinds, t.spanish, t.year, show)].append(t)
@@ -355,10 +359,13 @@ def main(folder):
             if not l:
                 continue
             at = len(index[letter])
-            index[letter].append([n, slug(n), len(l)])
+            for t in l:
+                if not show:
+                    t.web = any(r[0] == "X" for r in t.refs)
+            index[letter].append([n, slug(n), len(l), sum(t.web for t in l)])
             files[f"{letter}-{slug(n)}.json"] = [[t.name, t.year, t.minutes, t.rating, t.poster, ";".join(t.refs)] for t in l]
             files[f"a-{letter}-{slug(n)}.json"] = {t.refs[0]: t.about for t in l if t.about}
-            find += [[t.name, t.year, letter, at, t.refs[0]] for t in l]
+            find += [[t.name, t.year, letter, at, t.refs[0]] + ([1] if t.web else []) for t in l]
     for n in range(SHARDS):
         files[f"e-{n}.json"] = shards.get(n, {})
     index["notes"] = NOTES
