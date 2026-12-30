@@ -16,11 +16,116 @@ AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, li
 AT_ONCE, PAUSE, TIMEOUT, TRIES = 6, 0.1, 25, 3
 LONGEST_WAIT = 120   # a service that wants a longer wait is left alone until the next run
 TIME_LIMIT = 720     # seconds for one service
+# Local stations of the third service: its public list has them only on some days. number, name, logo
+LOCAL = """
+687450	25 News KXXV / KRHD	https://canvas-lb.tubitv.com/opts/nFlppDwdl5Z3Zg==/336146fe-7a27-4e45-ac1c-b4d57c74ca6c/CHgQeDoFMS4xLjlAAQ==
+650251	Action News Jax	https://canvas-lb.tubitv.com/opts/0aGRcCxNNchxHw==/bd33bab9-1e4a-463f-82a9-c05828747be8/CHgQeDoFMS4xLjlAAQ==
+650246	Boston 25 News (WFXT)	https://canvas-lb.tubitv.com/opts/zVb3CsyXl9allw==/2fd3a059-1ded-492f-aa65-96a8e6213f1b/CHgQeDoFMS4xLjlAAQ==
+689473	CBS 6 Richmond WTVR	https://canvas-lb.tubitv.com/opts/7u12jTpbUtjcYA==/572073ab-5145-412f-b9d0-6711c73ab661/CHgQeDoFMS4xLjlAAQ==
+603163	FOX 13 Salt Lake	https://canvas-lb.tubitv.com/opts/aoHcpw-jgBP1Dw==/fe0aa5de-826a-4acc-96e7-1d8e8f869718/CHgQeDoFMS4xLjlAAQ==
+555118	FOX 2 Detroit	https://canvas-lb.tubitv.com/opts/6wedfRuxayjJQQ==/ce338343-c4ac-490a-b715-54f3b46c84ae/CHgQeDoFMS4xLjlAAQ==
+555115	FOX 5 Atlanta	https://canvas-lb.tubitv.com/opts/im83lK4Bt61Nwg==/dc6af0ce-9711-4589-8d41-d4b2f8622c47/CHgQeDoFMS4xLjlAAQ==
+555112	FOX LOCAL Austin	https://canvas-lb.tubitv.com/opts/RBbXDyt9gs3T7g==/17b79a3b-2fce-4809-b64b-1904a5cc2efc/CHgQeDoFMS4xLjlAAQ==
+555116	FOX LOCAL Chicago	https://canvas-lb.tubitv.com/opts/T1G1wfKs9FXYow==/b2b6d3b0-fc88-4813-be71-347b0ba69474/CHgQeDoFMS4xLjlAAQ==
+555108	FOX LOCAL Dallas | Fort Worth	https://canvas-lb.tubitv.com/opts/kXLZOMRfqEvaUA==/030bbbae-0d54-4b1b-9b97-716984f5a4e2/CHgQeDoFMS4xLjlAAQ==
+555110	FOX LOCAL Houston	https://canvas-lb.tubitv.com/opts/9tfJR-k2rRki8A==/21cbc3da-b205-4f74-b573-1798806439fd/CHgQeDoFMS4xLjlAAQ==
+555117	FOX LOCAL Milwaukee	https://canvas-lb.tubitv.com/opts/hG9CxJd1Sa66SQ==/22f99025-2584-4025-970d-1598a297b0a1/CHgQeDoFMS4xLjlAAQ==
+555109	FOX LOCAL Minnesota	https://canvas-lb.tubitv.com/opts/QO30J2UsQZqE-Q==/f685141d-da87-4ad1-ae65-96d72c9f16a6/CHgQeDoFMS4xLjlAAQ==
+555120	FOX LOCAL Orlando	https://canvas-lb.tubitv.com/opts/LF1nh9EEWtHPEA==/8b57f602-4cad-449f-8dfd-c94fdf5a7604/CHgQeDoFMS4xLjlAAQ==
+555123	FOX LOCAL Philadelphia	https://canvas-lb.tubitv.com/opts/i6Ty5IPKg3iTHw==/893dd3ed-32cb-4ef7-8d7b-28371db19f20/CHgQeDoFMS4xLjlAAQ==
+555111	FOX LOCAL Phoenix	https://canvas-lb.tubitv.com/opts/TWKr26m0q-5pKw==/f1c7b2b6-a6fc-4170-b184-98eb8d595748/CHgQeDoFMS4xLjlAAQ==
+555114	FOX LOCAL San Francisco	https://canvas-lb.tubitv.com/opts/NBRBJIrLrI3V0w==/d2175866-3daf-45db-9e2c-043eac4de170/CHgQeDoFMS4xLjlAAQ==
+555122	FOX LOCAL Tampa Bay	https://canvas-lb.tubitv.com/opts/R9Ekskqf6D5tdw==/9985a512-e07a-406f-8898-64752f1b5799/CHgQeDoFMS4xLjlAAQ==
+721794	FOX13 Memphis	https://canvas-lb.tubitv.com/opts/QH762euSXPz1iA==/c84d610c-2935-45ac-8d83-843a64586faa/CHgQeDoFMS4xLjlAAQ==
+721975	FOX23 Tulsa	https://canvas-lb.tubitv.com/opts/TFJ2nrVVCnY-_A==/725e3c88-34f1-4cb7-ad88-cbf6b56f6faa/CHgQeDoFMS4xLjlAAQ==
+644787	KARE Minneapolis 11	https://canvas-lb.tubitv.com/opts/AWxb56ox5eXCvw==/2c79ec3a-39b0-41cd-82e3-18b1bacd9eba/CHgQeDoFMS4xLjlAAQ==
+687455	KBZK News Bozeman	https://canvas-lb.tubitv.com/opts/ICxvJpjBxB91cg==/4cdba71e-4655-4162-8cbe-9b61fcb2b1cb/CHgQeDoFMS4xLjlAAQ==
+603907	KCCI Very Iowa Des Moines 8	https://canvas-lb.tubitv.com/opts/riE9GYh_sl5TWg==/14d79fa8-04ea-4a04-9c57-22dca8e2851c/CHgQeDoFMS4xLjlAAQ==
+603905	KCRA Very Sacramento 3	https://canvas-lb.tubitv.com/opts/vy9pKAa6UDfYcA==/48a1e3e7-1088-44c2-91e4-303d9285b9cb/CHgQeDoFMS4xLjlAAQ==
+689435	KERO 23 Bakersfield	https://canvas-lb.tubitv.com/opts/0Y6Gij53XzyrDQ==/759fb168-5200-4814-b617-de844824b9a8/CHgQeDoFMS4xLjlAAQ==
+586035	KETV Very Omaha 7	https://canvas-lb.tubitv.com/opts/isuXic7iLnf0Bg==/68e6bca8-e2d7-4615-8a29-531224c606ff/CHgQeDoFMS4xLjlAAQ==
+603170	KGTV San Diego ABC10	https://canvas-lb.tubitv.com/opts/usfnfInlWAt3WA==/29a81952-02f7-4dd9-9aa9-8bb368d1b5c7/CHgQeDoFMS4xLjlAAQ==
+689270	KGUN 9 Tucson News	https://canvas-lb.tubitv.com/opts/ynN2O3SllpuI0A==/d60ddc8d-83d2-4392-ab76-e8be5561fdc6/CHgQeDoFMS4xLjlAAQ==
+603915	KHBS Very Arkansas 40	https://canvas-lb.tubitv.com/opts/6OaTlthwvW7Q8g==/b99826e1-4c75-41da-88e0-3fd39d7951fe/CHgQeDoFMS4xLjlAAQ==
+610472	KHOU Houston 11	https://canvas-lb.tubitv.com/opts/1crcyOAFoOtisA==/452d6a80-53e0-4b00-aa07-ae0fccd17efa/CHgQeDoFMS4xLjlAAQ==
+650208	KIRO Seattle	https://canvas-lb.tubitv.com/opts/2UtwKoNYwUwryA==/00215b33-768d-497e-9192-e0d43ddb8270/CHgQeDoFMS4xLjlAAQ==
+687453	KIVI Idaho News 6 Boise	https://canvas-lb.tubitv.com/opts/SCVgKE1uKBUs9w==/305f86d1-4110-433a-b910-9a6bcab2bb84/CHgQeDoFMS4xLjlAAQ==
+687449	KJRH 2 News Oklahoma	https://canvas-lb.tubitv.com/opts/sExlgyA12MWDaw==/83d5d5af-20d3-494b-8697-5f6a1801df40/CHgQeDoFMS4xLjlAAQ==
+586032	KMBC Very Kansas City 9	https://canvas-lb.tubitv.com/opts/1hEXyTPHIfsTbg==/52f6c1a4-d6df-4ee8-8e4c-b6f409d6ca85/CHgQeDoFMS4xLjlAAQ==
+603178	KMGH Denver 7+ News	https://canvas-lb.tubitv.com/opts/Wip8wYzIID6ipg==/bf147be9-a73f-4512-a28d-cf3429b8b83b/CHgQeDoFMS4xLjlAAQ==
+687448	KMTV 3 News Omaha	https://canvas-lb.tubitv.com/opts/CNGMUuU8KsqP8g==/b4f8a8e0-d44c-480c-b6e6-2781bc0f2f69/CHgQeDoFMS4xLjlAAQ==
+603169	KNXV Arizona ABC15	https://canvas-lb.tubitv.com/opts/OFD_TwGsQ0uRMg==/6b95d864-7476-45c3-a0b7-7865dfaf97e6/CHgQeDoFMS4xLjlAAQ==
+687458	KOAA News 5 Colorado	https://canvas-lb.tubitv.com/opts/61l_hjycWEsCPQ==/e68a39c1-7715-4690-a4be-ef8182cde199/CHgQeDoFMS4xLjlAAQ==
+603911	KOAT Very New Mexico 7	https://canvas-lb.tubitv.com/opts/_HFh9DlEqVUCNQ==/204e1438-d8f9-48ab-b48f-3395f0d00574/CHgQeDoFMS4xLjlAAQ==
+588301	KOCO Very Oklahoma 5	https://canvas-lb.tubitv.com/opts/uvrics3i3tTWQA==/6ccfc749-ccf2-45d1-9d36-3dcdbda0560a/CHgQeDoFMS4xLjlAAQ==
+685318	KPAX Missoula	https://canvas-lb.tubitv.com/opts/nqRdzuttp1w8WA==/4b3ea41f-c0a3-45c7-8ad9-9a8b49feb840/CHgQeDoFMS4xLjlAAQ==
+646485	KPNX Phoenix 12 News	https://canvas-lb.tubitv.com/opts/AQmHlqD2DW_w9g==/b76eb6a0-df6b-4688-b5f8-de1a2a23430d/CHgQeDoFMS4xLjlAAQ==
+688740	KRIS6 Corpus Christi	https://canvas-lb.tubitv.com/opts/jJR7JxhfTrDveg==/6f832c92-e8da-4e41-aae6-354a4c6fd750/CHgQeDoFMS4xLjlAAQ==
+687460	KRTV Great Falls	https://canvas-lb.tubitv.com/opts/a2aRjhjsqT6cMQ==/7aa28d6a-6a4b-4ad3-aff7-4c1e4bfc895d/CHgQeDoFMS4xLjlAAQ==
+603908	KSBW Very Monterey 8	https://canvas-lb.tubitv.com/opts/fcUfHfBMjp70Lw==/b8f6e518-aea1-4683-b4a1-6124785d87bf/CHgQeDoFMS4xLjlAAQ==
+685307	KSBY News California	https://canvas-lb.tubitv.com/opts/5QPONnYGmxuokg==/ce41ca1f-0891-40c7-a0dc-f9d13e99e750/CHgQeDoFMS4xLjlAAQ==
+618768	KSDK St. Louis 5	https://canvas-lb.tubitv.com/opts/topEvWSkPqV1tw==/ee01f2b8-c200-49dc-9e9d-78328c9a20ec/CHgQeDoFMS4xLjlAAQ==
+603194	KSHB Kansas City 41	https://canvas-lb.tubitv.com/opts/dBgn4VGR1DW6-g==/331cd8ad-b836-4e3e-b268-834ba7fb6eae/CHgQeDoFMS4xLjlAAQ==
+687452	KTNV 13 Action News	https://canvas-lb.tubitv.com/opts/b268dvjfVfArng==/16cb1af1-f10b-40c7-ae4a-55749d20c97c/CHgQeDoFMS4xLjlAAQ==
+687470	KTVH News Helena	https://canvas-lb.tubitv.com/opts/uHIWn8ooscKFcg==/9dee2225-042d-4ecd-9641-7637b352fb6b/CHgQeDoFMS4xLjlAAQ==
+618766	KUSA 9NEWS	https://canvas-lb.tubitv.com/opts/ke_ornWShTfyaw==/19de8aa2-e268-4204-96a3-5407fe3c6632/CHgQeDoFMS4xLjlAAQ==
+644781	KXTV Sacramento ABC10	https://canvas-lb.tubitv.com/opts/3L7TJr0xXaHO9w==/991de5a1-427b-4ed5-a594-8951c59897fc/CHgQeDoFMS4xLjlAAQ==
+685308	NBC 26 WGBA Green Bay	https://canvas-lb.tubitv.com/opts/YNOACPZJKAYLWg==/cba3a3d4-d2ab-4bdd-bd7b-578af1094204/CHgQeDoFMS4xLjlAAQ==
+687474	News 3 WTKR Norfolk	https://canvas-lb.tubitv.com/opts/iQl7I0aYIMtHQQ==/e425cc6c-e95f-4983-b2a7-fa583f925f78/CHgQeDoFMS4xLjlAAQ==
+687468	Q2 News Billings	https://canvas-lb.tubitv.com/opts/xhyI2tX2k51zYA==/3a067014-7789-48eb-a234-da3ee43aae12/CHgQeDoFMS4xLjlAAQ==
+603181	Tampa Bay 28	https://canvas-lb.tubitv.com/opts/gCeHPYsh05ZffA==/a16b88e6-a9cd-4dc6-a575-299ae098ef01/CHgQeDoFMS4xLjlAAQ==
+687451	TMJ4 News Milwaukee	https://canvas-lb.tubitv.com/opts/beBGSyz_JPEt1g==/b4316034-83c2-4f21-86b5-255caf1f8742/CHgQeDoFMS4xLjlAAQ==
+610463	Very Boston WCVB	https://canvas-lb.tubitv.com/opts/hdPtjnljSskY1Q==/8da5a668-c2a6-4e29-aebd-e1e0e02e06b6/CHgQeDoFMS4xLjlAAQ==
+610468	WAPT Very Jackson 16	https://canvas-lb.tubitv.com/opts/537mhWuTjR1cZQ==/472cb308-736a-40c2-9d33-6d6710db802d/CHgQeDoFMS4xLjlAAQ==
+603906	WBAL Very Baltimore 11	https://canvas-lb.tubitv.com/opts/-siY3OmlqWT_qw==/774c9b9e-6011-422f-b77b-8715b998c56d/CHgQeDoFMS4xLjlAAQ==
+618764	WBNS Columbus 10	https://canvas-lb.tubitv.com/opts/C-3Otin44uc07g==/6ec69244-f610-4695-bfa5-42cb8f1b7410/CHgQeDoFMS4xLjlAAQ==
+685306	WCPO 9 Cincinnati	https://canvas-lb.tubitv.com/opts/HaYxziXixQ0sBg==/8ccb05f8-edf8-48e0-863a-6ced165d53b8/CHgQeDoFMS4xLjlAAQ==
+586034	WDSU Very New Orleans 6	https://canvas-lb.tubitv.com/opts/cuSwZBMHxBV7Ig==/436e9ae0-a00d-4d29-a387-5929d5561cad/CHgQeDoFMS4xLjlAAQ==
+603904	WESH Very Orlando 2	https://canvas-lb.tubitv.com/opts/UlfBN5Zw_XwBsA==/9472475f-b199-47e0-b493-c8e157d17817/CHgQeDoFMS4xLjlAAQ==
+578084	WEWS Cleveland News 5	https://canvas-lb.tubitv.com/opts/akCVHuSLZLd3zQ==/21de67c5-13a9-4d90-ac8a-5bdd60c4b402/CHgQeDoFMS4xLjlAAQ==
+610470	WFAA Dallas–Fort Worth 8	https://canvas-lb.tubitv.com/opts/2HnLVRH9sngiLQ==/bdc8b906-9dde-4c4a-a587-4014d3e4df38/CHgQeDoFMS4xLjlAAQ==
+618765	WFMY Greensboro 2	https://canvas-lb.tubitv.com/opts/X5Rc0LSutUJ6GA==/dec6f7c5-0a9a-4299-8fb7-9a634a4598f5/CHgQeDoFMS4xLjlAAQ==
+650241	WFTV Orlando	https://canvas-lb.tubitv.com/opts/W2rx-3aEPpG_MQ==/f0d572b2-5323-4bd1-a3d8-dcd3e85f974f/CHgQeDoFMS4xLjlAAQ==
+603917	WGAL Very Lancaster 8	https://canvas-lb.tubitv.com/opts/vFRSpdoQ4vZkWA==/04771d5a-5adf-4e6d-bbdc-d0815e36b5a3/CHgQeDoFMS4xLjlAAQ==
+628896	WHIO Dayton	https://canvas-lb.tubitv.com/opts/MIgqNw5y6U-Tww==/b6a780d1-6d6d-47b3-aa3b-8a8ee742ac46/CHgQeDoFMS4xLjlAAQ==
+603909	WISN Very Milwaukee 12	https://canvas-lb.tubitv.com/opts/G6kaQNdQEQR6Gw==/d25a4008-678e-48a0-be6d-570486eff01f/CHgQeDoFMS4xLjlAAQ==
+610467	WJCL Very Savannah 22	https://canvas-lb.tubitv.com/opts/m-fuWV9mRILBmQ==/b2ec08ed-9e78-445f-8b49-9323f196a175/CHgQeDoFMS4xLjlAAQ==
+689437	WKBW 7 News Buffalo	https://canvas-lb.tubitv.com/opts/b9L5MttpZO-n5w==/106139f5-cc7a-43ec-9352-3b2f83a96711/CHgQeDoFMS4xLjlAAQ==
+644788	WKYC Cleveland 3	https://canvas-lb.tubitv.com/opts/NXg6No5daaMlGA==/03595949-be0e-4c87-9507-c20a8fde242d/CHgQeDoFMS4xLjlAAQ==
+687459	WLEX LEX18 News Lexington	https://canvas-lb.tubitv.com/opts/dJ8QAPIffc33Sg==/29fc41c5-9b40-4794-9269-e8f60e147832/CHgQeDoFMS4xLjlAAQ==
+603910	WLKY Very Louisville 32	https://canvas-lb.tubitv.com/opts/Ekufi9F1ZosDEw==/a9026a7e-53a2-4a08-89d6-223df62e9d32/CHgQeDoFMS4xLjlAAQ==
+591002	WLWT Very Cincinnati 5	https://canvas-lb.tubitv.com/opts/Zx_fQ8mC2tUfUQ==/15d7ad7d-a1ed-45bd-aa49-fef2d30bac20/CHgQeDoFMS4xLjlAAQ==
+692074	WMAR 2 Baltimore	https://canvas-lb.tubitv.com/opts/xXOCG4vzUl16Pg==/1ca1f944-34e3-4735-bf58-27af61762549/CHgQeDoFMS4xLjlAAQ==
+603918	WMOR Very Tampa Bay 32	https://canvas-lb.tubitv.com/opts/A86zp-VaAK5BBw==/677269c0-5f19-4be5-ab87-7ab451565d5e/CHgQeDoFMS4xLjlAAQ==
+610466	WMTW Very Maine 8	https://canvas-lb.tubitv.com/opts/jyRBgTtq5TBU_A==/c26080ca-ad78-4448-8d95-355ae515aa13/CHgQeDoFMS4xLjlAAQ==
+578082	WMUR Very New Hampshire 9	https://canvas-lb.tubitv.com/opts/y_E66XeOMH3a8Q==/08428b49-8dd0-446e-9b7b-c7aa1c824400/CHgQeDoFMS4xLjlAAQ==
+610464	WPBF Very South Florida 25	https://canvas-lb.tubitv.com/opts/BaCHp6IEVLGxUA==/e82506d8-4371-46d2-85bf-447e70bf9ae2/CHgQeDoFMS4xLjlAAQ==
+603171	WPTV West Palm Beach 5	https://canvas-lb.tubitv.com/opts/kBokOrACL8Ms9w==/78911815-9a05-4a80-ac8e-2b5df4fee511/CHgQeDoFMS4xLjlAAQ==
+610469	WPTZ Very Champlain 5	https://canvas-lb.tubitv.com/opts/E9IV0NUegkfnvw==/16077c71-00d2-4dee-95a6-4855f945208c/CHgQeDoFMS4xLjlAAQ==
+628892	WPXI Pittsburgh	https://canvas-lb.tubitv.com/opts/z76YU73JDTgafA==/b3787fba-1008-451b-bace-0aeaeeef8399/CHgQeDoFMS4xLjlAAQ==
+618769	WSB Atlanta	https://canvas-lb.tubitv.com/opts/YAfPU12DnQ_fGA==/ea1dac01-4dff-4d55-b64f-934e40c15467/CHgQeDoFMS4xLjlAAQ==
+650252	WSOC Charlotte	https://canvas-lb.tubitv.com/opts/qNO4KNBFwJh4rg==/9c9c952e-6a73-4104-bf70-6026cb323ab3/CHgQeDoFMS4xLjlAAQ==
+578083	WTAE Very Pittsburgh 4	https://canvas-lb.tubitv.com/opts/wn0hd3tUBINiNA==/38a66630-e38f-40ff-8007-8a09b6b0aff8/CHgQeDoFMS4xLjlAAQ==
+623575	WTHR Indianapolis 13	https://canvas-lb.tubitv.com/opts/zJ2CsjZSWOREgA==/a1ece8dd-09cc-4af0-956f-dc924a8bd186/CHgQeDoFMS4xLjlAAQ==
+644789	WTIC Hartford FOX61	https://canvas-lb.tubitv.com/opts/hVC-PLH2kLhoaA==/2dcf249c-df07-4ffa-9f7c-3bd6e6fca368/CHgQeDoFMS4xLjlAAQ==
+603175	WTVF Nashville 5	https://canvas-lb.tubitv.com/opts/uvvb7m7c56DaAA==/28292617-fb72-4ad0-bc03-8a31da5c2143/CHgQeDoFMS4xLjlAAQ==
+687454	WTXL Tallahassee	https://canvas-lb.tubitv.com/opts/Fes6mqDt3RlvAw==/358061d0-f749-48e4-9beb-d919ffc57fac/CHgQeDoFMS4xLjlAAQ==
+610471	WUSA DC/MD/VA 9	https://canvas-lb.tubitv.com/opts/vKDPYT9kMVQoOg==/16ed6354-f9fc-4b18-9f64-8c7ce0b786f8/CHgQeDoFMS4xLjlAAQ==
+586036	WVTM Very Alabama 13	https://canvas-lb.tubitv.com/opts/59HIDjmpAdX4WA==/d8582821-b6fa-4698-b188-f9745bc3d9c5/CHgQeDoFMS4xLjlAAQ==
+618767	WXIA 11Alive	https://canvas-lb.tubitv.com/opts/QxQo9CyJhy48WQ==/a80d1375-0d83-4375-b6ac-a25ea1e51708/CHgQeDoFMS4xLjlAAQ==
+610465	WXII Very Carolina 12	https://canvas-lb.tubitv.com/opts/SyEQhYwg_M3CPw==/533b0e82-7e1f-4213-8447-867d8a4ce393/CHgQeDoFMS4xLjlAAQ==
+677785	WXMI FOX 17 West Michigan	https://canvas-lb.tubitv.com/opts/CE2AwcjIeOv_Ug==/9c9a4875-7b0a-4775-bddb-74db27263e61/CHgQeDoFMS4xLjlAAQ==
+578085	WXYZ Detroit 7 Action News	https://canvas-lb.tubitv.com/opts/yG0WnzS_3bm65Q==/9b136cff-e70a-4a55-9cc4-30b318851cef/CHgQeDoFMS4xLjlAAQ==
+603914	WYFF Very S. Carolina 4	https://canvas-lb.tubitv.com/opts/B9WVuUOC1-Ae-Q==/ae1962c4-e4ca-4d39-a640-0ce16a095932/CHgQeDoFMS4xLjlAAQ==
+""" if not env("GUIDE_XUMO_ALL") else ""
 # The channels of the fourth service that the remote shows (TV_M in its index.html). GUIDE_XUMO_ALL is for the test
 WANTED = set("""9995100 9995102 9995103 99951162 99951163 99951164 99951165 99951166 99951167 99951168 99951180 99951181 99951182 99951183 99951185 99951226 99951227 99951228 99951229 99951238 99951244 99951247 99951255 99951256 99951257 99951259 99951318 99951323 99951459 99951464 99951525 99951547 99951556 99951592 99951610 99991621 99991708""".split()) if not env("GUIDE_XUMO_ALL") else None
 NOW = int(time.time())
 FROM, TO = NOW // 60 - 60, NOW // 60 + 14 * 60   # minutes
 BAD_SHAPE = (AttributeError, KeyError, TypeError, ValueError, IndexError)
+
+
+NOTES = []   # goes into guide.json too, so that anybody can see how the last run went
 
 
 class Fail(Exception):
@@ -52,6 +157,7 @@ class Service:
 
     def say(self, text):
         print(f"{self.name}: {text}", flush=True)
+        NOTES.append(f"{self.name}: {text}")
 
     def get(self, url, headers=None, data=None, plain=False):
         error = ""
@@ -244,6 +350,8 @@ def tubi(s, old):
     for i, logo, name in re.findall(r'^#EXTINF:.*?tvg-id="([0-9]+)"(?:.*?tvg-logo="([^"]*)")?.*?",(.+)$', text, re.M):
         all_.setdefault(i, {"id": i, "name": name.strip(), "logo": logo, "on": False, "about": ""})
     some(all_)
+    for i, name, logo in (l.split("\t") for l in LOCAL.strip().splitlines()):
+        all_.setdefault(i, {"id": i, "name": name, "logo": logo, "on": False, "about": ""})
 
     def work(l):
         for c in s.get(TUBI + "/oz/epg/programming?content_id=" + ",".join(l))["rows"]:
@@ -342,7 +450,10 @@ def main(folder):
         except Fail as e:
             return {}, str(e)
         except BAD_SHAPE as e:
-            return {}, f"unexpected answer ({type(e).__name__})"
+            t = e.__traceback__
+            while t.tb_next:
+                t = t.tb_next
+            return {}, f"unexpected answer ({type(e).__name__}: {e}, line {t.tb_lineno})"[:200]
     with ThreadPoolExecutor(4) as pool:
         answers = list(pool.map(run, kinds))
     if all(error for _, error in answers):
@@ -378,6 +489,7 @@ def main(folder):
     for s, *_ in kinds:
         mine = [l for k, l in guide["shows"].items() if k.startswith(s.key + ":")]
         s.say(f"{len(lists.get(s.key, mine))} channels, {sum(map(len, mine))} shows, {s.requests} requests")
+    guide["notes"] = NOTES
     os.makedirs(folder, exist_ok=True)
     ready = [(os.path.join(folder, n), json.dumps(j, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")) for n, j in (("guide.json", guide), ("details.json", details))]
     for path, body in ready:
