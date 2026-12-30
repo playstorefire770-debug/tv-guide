@@ -1,6 +1,6 @@
 """Makes the On Demand catalog: python movies.py <output folder>. Movies and shows of three services in one list, each title once.
 Only titles that are openly playable are in it: what is copy-protected stays out. Uses build.py for its requests."""
-import json, os, re, sys, time, unicodedata, urllib.parse, uuid, zlib
+import difflib, json, os, re, sys, threading, time, unicodedata, urllib.parse, urllib.request, uuid, zlib
 from concurrent.futures import ThreadPoolExecutor
 import build
 from build import BAD_SHAPE, Fail, Service, NOTES, env
@@ -54,11 +54,15 @@ def category(kinds, spanish, year, show):
 
 
 class Title:
-    __slots__ = ("name", "year", "minutes", "rating", "poster", "refs", "kinds", "spanish", "score", "about", "show", "web")
+    __slots__ = ("name", "year", "minutes", "rating", "poster", "refs", "kinds", "spanish", "score", "about", "show", "web", "unsure")
 
     def __init__(self, name, year, minutes, rating, poster, ref, kinds, spanish, score, about, show):
         self.name, self.year, self.minutes, self.rating, self.poster, self.refs = name.strip(), year, minutes, rating or "", poster, [ref]
         self.kinds, self.spanish, self.score, self.about, self.show = kinds, spanish, score, re.sub(r"\s+", " ", about or "").strip()[:320], show
+        self.unsure = False
+
+
+THIS_YEAR = time.gmtime(build.NOW).tm_year
 
 
 def number(v):
@@ -67,6 +71,21 @@ def number(v):
 
 
 # ---- the first service ----
+
+def first_year(name, slug, date):
+    """Its dates are often a stand-in (19 February 2016, 1 January 1970) or a day too early. The year is also in the address of the title, and sometimes in its name."""
+    n, a, date = re.search(r"\(((?:19|20)\d\d)\)$", name or ""), re.search(r"-((?:19|20)\d\d)-\d+-\d+", slug or ""), str(date or "")
+    if n:
+        return int(n[1]), True
+    d = 0 if date[:10] in ("2016-02-19", "1970-01-01") else number(date) + ("-12-31T" in date and number(date) > 0)
+    a = int(a[1]) if a else 0
+    if a < 1910 or a > THIS_YEAR:
+        a = 0
+    if d > THIS_YEAR:
+        d = THIS_YEAR if d == THIS_YEAR + 1 else 0
+    agree = not (a and d) or abs(a - d) < 2
+    return d or a if agree else min(a, d), agree
+
 
 def pluto(s, old):
     def new_session():
@@ -90,8 +109,7 @@ def pluto(s, old):
                 if ref in found:
                     found[ref].spanish = found[ref].spanish or spanish
                     continue
-                slug = re.search(r"-((?:19|20)\d\d)-\d+-\d+", i.get("slug") or "")
-                year = number((i.get("clip") or {}).get("originalReleaseDate")) or (int(slug[1]) if slug else 0)
+                year, sure = first_year(i["name"], i.get("slug"), (i.get("clip") or {}).get("originalReleaseDate"))
                 art = next((v["url"] for v in i.get("covers") or [] if v.get("aspectRatio") == "347:500" and v.get("url")), "")
                 minutes = round((i.get("originalContentDuration") or i.get("duration") or 0) / 60000)
                 if not show and minutes < 30:
@@ -99,6 +117,7 @@ def pluto(s, old):
                 found[ref] = Title(i["name"], year, len(i.get("seasonsNumbers") or []) if show else minutes, i.get("rating"),
                                    "p" + art.split("?")[0].replace("https://images.pluto.tv/", "") if art.startswith("https://images.pluto.tv/") else "", ref,
                                    [i.get("genre") or ""], spanish, 0, i.get("description") or i.get("summary"), show)
+                found[ref].unsure = not sure
             if len(items) < 500:
                 break
     s.each(list(enumerate(cats)), work)
@@ -107,12 +126,17 @@ def pluto(s, old):
     episodes = {}
 
     def season(t):
-        rows = []
+        rows, years = [], {}
         for x in s.ask("/v4/vod/series/" + t.refs[0][2:] + "/seasons?offset=1000&page=1").get("seasons") or []:
             for e in x.get("episodes") or []:
+                y = first_year("", e.get("slug"), (e.get("clip") or {}).get("originalReleaseDate"))[0]
+                if y:
+                    years.setdefault(x.get("number") or e.get("season") or 1, []).append(y)
                 if (e.get("stitched") or {}).get("path"):
                     rows.append([x.get("number") or e.get("season") or 1, e.get("number") or 0, e.get("name") or "", round((e.get("originalContentDuration") or e.get("duration") or 0) / 60000), "P:" + e["_id"], e.get("description") or ""])
         episodes[t.refs[0]] = rows
+        if years and not t.year:   # a show is as old as its first episode
+            t.year = min(years[min(years)])
     s.each([t for t in found.values() if t.show], season)
     return found.values(), episodes
 
@@ -293,6 +317,140 @@ def merge(lists):
     return out
 
 
+# ---- the years that are missing: first the second service's big list of titles, then Wikidata, which is free for everyone ----
+
+WIKI = env("MOVIES_WIKI", "https://query.wikidata.org/sparql")
+SMALL = re.compile(r"(?<=\s)(a|an|the|of|in|on|and|to|for|with|at|by|or|from)(?=\s)", re.I)
+
+
+def spellings(name):
+    n = re.sub(r"\s*\([^)]*\)", "", name).strip() or name
+    n = re.sub(r"^(.*), (The|A|An)$", r"\2 \1", n)
+    return {n, SMALL.sub(lambda m: m[0].lower(), n), n[0] + n[1:].lower()}
+
+
+def pick(t, found):
+    """found: [(year, minutes, how well known)]. Remakes have the same name, so a movie also has to be as long; of the shows it's the one that is much better known."""
+    if t.show:
+        l = sorted(set(found), key=lambda x: -x[2])
+        return l[0][0] if l and (len(l) == 1 or l[0][2] >= 2 * l[1][2] or l[0][0] == l[1][0]) else 0
+    close = sorted((abs(m - t.minutes), -k, y) for y, m, k in found if m and abs(m - t.minutes) <= 8)
+    if close and (close[0][0] <= 4 or not t.unsure):
+        return close[0][2]
+    if t.unsure:   # it has a year, so only a sure answer counts
+        return 0
+    return found[0][0] if len({y for y, _, _ in found}) == 1 and (abs(found[0][1] - t.minutes) <= 15 if found[0][1] else found[0][0] >= 1950) else 0
+
+
+DISCOVER = env("MOVIES_DISCOVER", "https://discover.provider.plex.tv")
+
+
+def parts(name):
+    """The numbers in a name, so that a sequel is not taken for the first one."""
+    return sorted(re.findall(r"\b(?:\d+|[ivx]+|one|two|three|four|part)\b", name.lower()))
+
+
+def tail(name):
+    return same(name.split(":", 1)[1]) if ":" in name else ""
+
+
+def near(t, hits):
+    """hits: [(name, year, minutes)] in the order of the search. The name has to be the same, or nearly the same with the same length."""
+    me, best = same(t.name).replace(" ", ""), []
+    for at, (name, y, m) in enumerate(hits):
+        if not 1890 < y <= THIS_YEAR:
+            continue
+        it, off = same(name).replace(" ", ""), abs(m - t.minutes) if m and not t.show else 99
+        if it == me:
+            if t.show:
+                best.append((0, at, y))
+            elif off <= 8 and (off <= 4 or not t.unsure):
+                best.append((off, at, y))
+        elif not t.show and off <= 2 and (parts(t.name) == parts(name) or tail(t.name) and tail(t.name) == tail(name)) and difflib.SequenceMatcher(None, me, it).ratio() >= .86:
+            best.append((20 + off, at, y))
+    return min(best)[2] if best and not (t.show and len({b[2] for b in best}) > 1) else 0
+
+
+def discover(ask, known):
+    """One question for each title."""
+    me = str(uuid.uuid4())
+    head = {"Accept": "application/json", "X-Plex-Client-Identifier": me, "X-Plex-Product": "Plex Mediaverse", "User-Agent": build.AGENT}
+    with urllib.request.urlopen(urllib.request.Request(build.PLEX_USER + "/api/v2/users/anonymous", b"", head), timeout=30) as f:
+        head["X-Plex-Token"] = json.load(f)["authToken"]
+    lock, failed, end = threading.Lock(), [0], time.time() + 900
+
+    def one(t):
+        if failed[0] > 12 or time.time() > end:
+            return
+        name = re.sub(r"^(.*), (The|A|An)$", r"\2 \1", re.sub(r"\s*\([^)]*\)", "", t.name).strip() or t.name)
+        q = urllib.parse.urlencode({"query": name, "limit": 10, "searchTypes": "tv" if t.show else "movies", "searchProviders": "discover", "includeMetadata": 1})
+        try:
+            with urllib.request.urlopen(urllib.request.Request(DISCOVER + "/library/search?" + q, headers=head), timeout=30) as f:
+                l = [x.get("Metadata") or {} for g in json.load(f)["MediaContainer"].get("SearchResults") or [] for x in g.get("SearchResult") or []]
+            y = near(t, [(x.get("title") or "", number(x.get("year")), round((x.get("duration") or 0) / 60000)) for x in l])
+            with lock:
+                known[t.refs[0]] = [y, DAY]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            with lock:
+                failed[0] += 1
+                if failed[0] < 4:
+                    print("Years, title list:", type(e).__name__, e)
+        time.sleep(.3)
+    with ThreadPoolExecutor(3) as pool:
+        list(pool.map(one, ask))
+
+
+def years(titles, known):
+    """known: what was asked before, {title: [year or 0, day]}. Nothing here may stop the run."""
+    want = [t for t in titles if not t.year or t.unsure and len(t.refs) == 1]
+    ask = [t for t in want if t.refs[0] not in known or not known[t.refs[0]][0] and DAY - known[t.refs[0]][1] > 30]
+    failed = 0
+    try:
+        if ask:
+            discover(ask, known)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("Years, title list:", type(e).__name__, e)
+    first = sum(bool((known.get(t.refs[0]) or [0])[0]) for t in ask)
+    for show in (False, True):
+        l = [t for t in ask if t.show == show and not (known.get(t.refs[0]) or [0])[0]]
+        for i in range(0, len(l), 40):
+            part = l[i:i + 40]
+            names = {n: None for t in part for n in spellings(t.name)}
+            q = ("SELECT ?l ?i (MIN(YEAR(?d)) AS ?y) (SAMPLE(?m) AS ?min) (SAMPLE(?s) AS ?k) WHERE { VALUES ?l { "
+                 + " ".join(f"{json.dumps(n, ensure_ascii=False)}@{g}" for n in names for g in ("en", "es", "mul"))
+                 + ' } ?i rdfs:label|skos:altLabel ?l ; wdt:P345 ?t . FILTER(STRSTARTS(?t, "tt")) ?i ' + ("wdt:P580" if show else "wdt:P577")
+                 + " ?d . OPTIONAL { ?i wdt:P2047 ?m } ?i wikibase:sitelinks ?s . MINUS { ?i wdt:P31 wd:Q21191270 } } GROUP BY ?l ?i")
+            try:
+                a = urllib.request.Request(WIKI, urllib.parse.urlencode({"query": q}).encode(), {"Accept": "application/sparql-results+json", "User-Agent": "tv-guide-catalog/1.0 (github.com/" + env("GITHUB_REPOSITORY", "tv-guide") + ")"})
+                with urllib.request.urlopen(a, timeout=70) as f:
+                    rows = json.load(f)["results"]["bindings"]
+                by = {}
+                for b in rows:
+                    y = number(b.get("y", {}).get("value"))
+                    if 0 < y <= THIS_YEAR:
+                        by.setdefault(b["l"]["value"], {})[b["i"]["value"]] = (y, round(float(b.get("min", {}).get("value") or 0)), int(b["k"]["value"]))
+                for t in part:
+                    found = {}
+                    for n in spellings(t.name):
+                        found.update(by.get(n) or {})
+                    known[t.refs[0]] = [pick(t, list(found.values())), DAY]
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                failed += 1
+                print("Years:", type(e).__name__, e)
+                if failed > 2:
+                    break
+            time.sleep(1)
+    got = 0
+    for t in want:
+        y = (known.get(t.refs[0]) or [0])[0]
+        if y:
+            t.year, got = y, got + 1
+    left = sum(not t.year for t in titles)
+    NOTES.append(f"Years: {got} of {len(want)} missing or doubtful ones found ({first} new in the title list), {left} titles still without")
+    keep = {t.refs[0] for t in want}
+    return {k: v for k, v in known.items() if k in keep}
+
+
 def slug(name):
     return re.sub(r"[^a-z]+", "-", "".join(c for c in unicodedata.normalize("NFD", name.lower()) if not unicodedata.combining(c))).strip("-")
 
@@ -301,7 +459,8 @@ def main(folder):
     began, old = time.time(), {}
     if OLD:
         try:
-            old = {"tubi": Service("", "Last time").get(OLD).get("tubi") or {}}
+            last = Service("", "Last time").get(OLD)
+            old = {"tubi": last.get("tubi") or {}, "years": last.get("years") or {}}
         except (Fail, AttributeError) as e:
             print("No memory of the last run:", e)
     kinds = [(Service("P", "Pluto"), pluto), (Service("X", "Plex"), plex), (Service("T", "Tubi"), tubi)]
@@ -329,6 +488,7 @@ def main(folder):
         return 1
     episodes = {k: v for a in answers for k, v in a[1].items()}
     titles = merge([a[0] for a in answers])
+    known = years(titles, old.get("years") or {})
 
     files, shards, find = {}, {}, []
     index = {"v": 1, "at": build.NOW * 1000, "m": [], "s": []}
@@ -369,7 +529,7 @@ def main(folder):
     for n in range(SHARDS):
         files[f"e-{n}.json"] = shards.get(n, {})
     index["notes"] = NOTES
-    files["find.json"], files["index.json"], files["memory.json"] = find, index, {"tubi": old.get("tubi") or {}}
+    files["find.json"], files["index.json"], files["memory.json"] = find, index, {"tubi": old.get("tubi") or {}, "years": known}
     os.makedirs(folder, exist_ok=True)
     size = 0
     for name, j in files.items():
