@@ -1,5 +1,5 @@
 """Makes the shared TV guide: python build.py <output folder>. Writes guide.json and details.json there, or nothing at all (exit 1)."""
-import email.utils, gzip, http.client, json, os, re, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, uuid, zlib
+import base64, email.utils, gzip, http.client, json, os, re, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, uuid, zlib
 from xml.etree import ElementTree
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -14,6 +14,7 @@ TUBI = env("GUIDE_TUBI", "https://tubitv.com")
 XUMO = env("GUIDE_XUMO", "https://valencia-app-mds.xumo.com")
 ROKU = env("GUIDE_ROKU", "https://app.roku.com")
 LISTS = env("GUIDE_LISTS", "https://raw.githubusercontent.com")
+LG = env("GUIDE_LG", "https://api.lgchannels.com")
 OLD = env("GUIDE_OLD", "")
 
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -539,14 +540,37 @@ def extra(s, old):
         elif line.startswith("https://") and last:
             where.setdefault(last, line.strip().split("?")[0])
     some(where)
+    plan = {}
+    try:   # a list with addresses and times in one, packed
+        t = s.get(LG + "/api/v1.0/schedulelist", {"x-device-country": "US", "x-device-language": "en"}, plain=True).strip().strip('"')
+        for g in (json.loads(t) if t[:1] in "{[" else json.loads(zlib.decompress(base64.b64decode(t))))["categories"]:
+            for c in g.get("channels") or []:
+                if (c.get("mediaStaticUrl") or "").startswith("https://"):
+                    plan[c["channelId"]] = c
+    except (Fail, zlib.error, *BAD_SHAPE) as e:
+        s.say(f"no answer from the third list ({type(e).__name__}: {e})"[:160])
+        try:   # then the addresses of the last run
+            had = s.get(urllib.parse.urljoin(OLD, "extra.json")) if OLD else {}
+        except Fail:
+            had = {}
+        for c in wanted:
+            if c.get("g") and had.get(c["id"]):
+                plan[c["g"]] = {"mediaStaticUrl": had[c["id"]]}
+                s.missing.add("s:" + c["id"])
     data, by = [], {}
     for c in wanted:
-        u = c.get("u") or where.get((c.get("l") or "").upper())
+        u = c.get("u") or (re.sub(r"=\[[A-Z_]+\]", "=", plan[c["g"]]["mediaStaticUrl"]) if c.get("g") in plan else where.get((c.get("l") or "").upper()))
         if not u:
             continue
         ADDRESSES[c["id"]] = u
         data.append({"id": c["id"], "name": c["n"], "k": c["k"], **({"x": c["x"]} if c.get("x") else {}), **({"h": 1} if c.get("h") else {})})
         by[c.get("l") or c.get("e") or ""] = c["id"]
+        for p in (plan.get(c.get("g")) or {}).get("programs") or []:
+            try:
+                a, b = (datetime.strptime(p[k], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() for k in ("startDateTime", "endDateTime"))
+                s.add(c["id"], a, b, p.get("programTitle"), "", p.get("description"))
+            except BAD_SHAPE:
+                pass
     try:
         for p in ElementTree.fromstring(s.get(one + "epg.xml", plain=True).encode()).iter("programme"):
             i = by.get(p.get("channel", "")[3:])

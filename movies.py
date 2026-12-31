@@ -1,4 +1,4 @@
-"""Makes the On Demand catalog: python movies.py <output folder>. Movies and shows of three services in one list, each title once.
+"""Makes the On Demand catalog: python movies.py <output folder>. Movies and shows of four services in one list, each title once.
 Only titles that are openly playable are in it: what is copy-protected stays out. Uses build.py for its requests."""
 import difflib, json, os, re, sys, threading, time, unicodedata, urllib.parse, urllib.request, uuid, zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -6,9 +6,12 @@ import build
 from build import BAD_SHAPE, Fail, Service, NOTES, env
 
 PLEX = env("MOVIES_PLEX", "https://vod.provider.plex.tv")
+XUMO = env("MOVIES_XUMO", "https://valencia-app-mds.xumo.com")
+XUMO_PAGE = env("MOVIES_XUMO_PAGE", "https://play.xumo.com")
+CRAWL = int(env("MOVIES_CRAWL", "2100"))   # seconds for the long list of the third service: what a run doesn't manage, the next one does
 OLD = env("MOVIES_OLD", "")
 DAY = int(time.time() // 86400)
-SHARDS = 100
+SHARDS, PARTS = 100, 12
 MOVIES = ["Action", "Comedy", "Drama", "Romance", "Thriller & Mystery", "Crime", "Horror", "Sci-Fi & Fantasy", "Western", "Kids & Family", "Animation & Anime", "Documentary", "Music", "Faith", "Classics", "En Español"]
 SHOWS = ["Action", "Comedy", "Drama", "Romance", "Thriller & Mystery", "Crime", "Horror", "Sci-Fi & Fantasy", "Western", "Kids & Family", "Animation & Anime", "Documentary", "Reality & Lifestyle", "Game & Talk Shows", "Music", "Sports", "En Español"]
 KIND = {}   # what the services call it -> our category
@@ -20,6 +23,8 @@ for ours, theirs in {
     "Game & Talk Shows": "game show|talk show|talk", "Music": "music|musical|musicals|concert", "Faith": "faith & spirituality|faith", "Sports": "sports|sport", "En Español": "telenovela|telenovelas"}.items():
     for t in theirs.split("|"):
         KIND[t] = ours
+KIND.update({"westerns": "Western", "documentaries": "Documentary", "docudrama": "Documentary", "wildlife": "Documentary", "paranormal & conspiracy": "Documentary", "animated": "Animation & Anime", "crime tv": "Crime", "crime drama": "Crime",
+             "romantic comedy": "Romance", "comedy drama": "Comedy", "thriller & horror": "Horror", "auto moto": "Reality & Lifestyle", "home": "Reality & Lifestyle", "game shows": "Game & Talk Shows", "talk shows": "Game & Talk Shows", "películas en español": "En Español"})
 FIRST = ["En Español", "Kids & Family", "Animation & Anime", "Documentary", "Western", "Horror", "Faith", "Game & Talk Shows", "Reality & Lifestyle", "Sci-Fi & Fantasy", "Music", "Sports", "Crime", "Romance", "Action", "Thriller & Mystery", "Comedy", "Drama"]
 SPANISH = re.compile(r"pel[ií]culas|español|novelas|series de |series adictivas|documentales|m[uú]sica latina|deportes|nuestros mundos|peques|sobre ruedas|telemundo|tibur[oó]n", re.I)
 
@@ -243,6 +248,7 @@ def tubi(s, old):
             found[ref] = Title(i["title"], year, 0 if show else round(i["duration"] / 60), rating, art, ref, kinds, i.get("lang") == "Spanish" or name == "espanol", 24000 + max(0, year - 1960) * 150 + (15000 if name == "most_popular" else 0), i.get("description"), show)
     s.each(sorted(names), listing)
     build.some(found, "titles")
+    listed = set(found)
     checked = {}
 
     def check(t):
@@ -273,7 +279,7 @@ def tubi(s, old):
                 rows.append([int(x["number"]) if str(x["number"]).isdigit() else 1, e["num"], re.sub(r"^S\d+:E\d+\s*-\s*", "", name), round(sec / 60), "T:" + str(e["id"]), about[:160]])
         checked[i] = [DAY, int(bool(rows)), rows]
     lost = {t.refs[0] for t in s.each(list(found.values()), check)}
-    keep = []
+    keep, more = [], tubi_more(s, old, listed, episodes)
     for ref, t in found.items():
         c = checked.get(ref[2:]) or (known.get(ref[2:]) if ref in lost else None)
         if not c or not c[1]:
@@ -284,7 +290,177 @@ def tubi(s, old):
         keep.append(t)
     old["tubi"] = {**{k: v for k, v in known.items() if DAY - v[0] < 40}, **checked}
     s.say(f"{len(found) - len(keep)} of {len(found)} titles are copy-protected and stay out")
-    return keep, episodes
+    return keep + more, episodes
+
+
+def tubi_more(s, old, listed, episodes):
+    """All its other titles. Its sitemaps name them, and what they are is on the page of each: one request for each title, so this takes some runs. What was
+    asked before is in the memory: {"M or S and the number": [day, open or not, minutes, year, rating, kinds, language, title, about, poster, (episodes)]}."""
+    known, now, texts = old.get("more") or {}, {}, {}
+    try:
+        maps = re.findall(r"<loc>(https://[^<]+/sitemaps/(?:movies|tv-shows)-\d+\.xml)</loc>", s.get(build.TUBI + "/sitemap.xml", plain=True))
+    except Fail as e:
+        s.say(f"no long list ({e})")
+        maps = []
+
+    def read(url):
+        page = s.get(build.TUBI + url[url.index("/sitemaps/"):], plain=True)
+        for b in page.split("<url>")[1:]:
+            i = re.search(r"/(movies|series|tv-shows)/(\d+)/", b)
+            if i:
+                now[("M" if i[1] == "movies" else "S") + i[2]] = 1
+    failed = s.each(maps, read)
+    if not maps or failed:   # an incomplete list may not throw anything out
+        for k in known:
+            now.setdefault(k, 1)
+    todo = {"M": [], "S": []}
+    for k in now:
+        if "T:" + k[1:] in listed:
+            continue
+        c = known.get(k)
+        if not c:
+            todo[k[0]].append((0, k))
+        elif DAY - c[0] >= (30 if c[1] else 45) + int(k[1:]) % 20:
+            todo[k[0]].append((1, k))
+    movies, shows = sorted(todo["M"], key=lambda x: x[0]), sorted(todo["S"], key=lambda x: x[0])
+    line = []
+    while movies or shows:   # five movies, then a show
+        line += movies[:5] + shows[:1]
+        del movies[:5], shows[:1]
+    end, asked, lock = min(s.end - 60, time.time() + CRAWL), [0, 0], threading.Lock()
+
+    def look(job):
+        k = job[1]
+        if time.time() > end or s.stop:
+            return
+        show = k[0] == "S"
+        try:
+            html = s.get(build.TUBI + ("/series/" if show else "/movies/") + k[1:], plain=True)
+            by = (inside(html, "__data").get("video") or {}).get("byId") or {}
+            i = by.get(k[1:]) or by.get("0" + k[1:]) or {}
+            good = bool(re.search(r'"type":"hlsv\d+"', html)) and bool(i.get("title")) and not (i.get("needs_login") and i.get("login_reason") not in (None, "", "UNKNOWN"))
+            rows = []
+            if show and good:
+                info = next((q["state"]["data"] for q in inside(html, "__REACT_QUERY_STATE__")["queries"] if q["queryKey"][0] == "seriesPaginationInfo"), None)
+                for x in (info or {}).get("seasons") or []:
+                    for e in x["episodes"]:
+                        v = by.get(str(e["id"])) or {}
+                        rows.append([int(x["number"]) if str(x["number"]).isdigit() else 1, e["num"], re.sub(r"^S\d+:E\d+\s*-\s*", "", v.get("title") or "")[:90], round((v.get("duration") or 0) / 60), "T:" + str(e["id"]), (v.get("description") or "")[:80]])
+                good = bool(rows)
+            elif not show:
+                good = good and (i.get("duration") or 0) >= 2400
+            if not good:
+                c = [DAY, 0]
+            else:
+                art = (i.get("posterarts") or [""])[0]
+                rating = ((i.get("ratings") or [{}])[0] or {}).get("value") or ""
+                c = [DAY, 1, 0 if show else round(i["duration"] / 60), number(i.get("year")), rating, "|".join(i.get("tags") or []), i.get("lang") or "", i["title"], re.sub(r"\s+", " ", i.get("description") or "").strip()[:200],
+                     "t" + art.split("canvas-lb.tubitv.com/")[1] if "canvas-lb.tubitv.com/" in art else ""] + ([rows] if show else [])
+        except Fail as e:
+            if e.code != 404:
+                raise
+            c = [DAY, 0]
+        with lock:
+            known[k] = c
+            asked[0] += 1
+            asked[1] += c[1]
+    with ThreadPoolExecutor(12) as pool:
+        def safe(job):
+            try:
+                look(job)
+            except (Fail, *BAD_SHAPE):
+                pass
+        list(pool.map(safe, line))
+    known = {k: v for k, v in known.items() if k in now}
+    old["more"], out = known, []
+    for k, c in known.items():
+        if not c[1] or "T:" + k[1:] in listed:
+            continue
+        show, ref = k[0] == "S", "T:" + k[1:]
+        kinds = sorted((x for x in c[5].split("|") if x), key=lambda x: FIRST.index(KIND[x.lower()]) if x.lower() in KIND else 99)
+        # behind the titles of the other lists: many of these are small films
+        out.append(Title(c[7], c[3], len({r[0] for r in c[10]}) if show else c[2], c[4], c[9], ref, kinds, c[6] == "Spanish", 1000 + max(0, c[3] - 1960) * 20 - (900 if c[6] not in ("English", "Spanish", "") else 0) + (200 if c[4] in ("PG", "PG-13", "R") else 0), c[8], show))
+        if show:
+            episodes[ref] = c[10]
+    s.say(f"long list: {len(now)} titles, {asked[0]} looked at in this run, {asked[1]} of those can be played, {sum(k not in known for k in now if 'T:' + k[1:] not in listed)} still to look at")
+    return out
+
+
+# ---- the fourth service: its files have no ads in them ----
+
+def xumo(s, old):
+    was, found, rails = old.get("xumo") or {}, {}, {}
+    known = {}
+    for channel, show in (("99991334", False), ("9999699", True)):
+        for c in s.get(f"{XUMO}/v2/channels/channel/{channel}/categories.json?f=asset.title")["categories"]:
+            if c.get("hits"):
+                rails[c["categoryId"]] = (c.get("title") or "", c["hits"], show)
+    build.some(rails, "lists")
+    lock = threading.Lock()
+
+    def rail(job):
+        name, start = job
+        title, _, show = rails[name]
+        for a in s.get(f"{XUMO}/v2/categories/category/{name}.json?hits=100&offset={start}&f=title").get("results") or []:
+            if a.get("contentType") == ("SERIES" if show else "MOVIE") and re.fullmatch(r"XM0[0-9A-Z]{11}", a.get("id") or ""):
+                with lock:
+                    found.setdefault(a["id"], [show, set()])[1].add(title.strip())
+    s.each([(n, i) for n, (_, hits, _) in rails.items() for i in range(0, hits, 100)], rail)
+    build.some(found, "titles")
+    code = lambda i: "M:" + i[3:].encode().hex()   # the TV and the page turn it back
+
+    def asset(i, fields):
+        return s.get(f"{XUMO}/v2/assets/asset/{i}.json?" + "&".join("f=" + f for f in fields.split()))
+
+    def plays(a):
+        return any(not q.get("drm") and ".m3u8" in (q.get("uri") or "") for p in a.get("providers") or [] for q in p.get("sources") or [])
+
+    def look(i):
+        c = was.get(i)
+        if c and DAY - c[0] < 8 + zlib.crc32(i.encode()) % 6:
+            known[i] = c
+            return
+        show, rows = found[i][0], []
+        try:
+            a = asset(i, "title providers runtime genres originalReleaseYear ratings descriptions")
+            good = plays(a) and (a.get("runtime") or 0) >= 2400
+            if show:
+                html = s.get(f"{XUMO_PAGE}/tv-shows/{re.sub(r'[^a-z0-9]+', '-', a['title'].lower()).strip('-') or 'show'}/{i}", plain=True)
+                e = json.loads(re.search(r'__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)[1])["props"]["pageProps"]["page"]["entity"]
+                for q in e.get("seasons") or []:
+                    for x in q.get("cards") or []:
+                        if re.fullmatch(r"XM0[0-9A-Z]{11}", x.get("id") or ""):
+                            n, k = str(x.get("season") or q["season"]["number"]), str(x.get("episode") or 0)
+                            rows.append([int(n) if n.isdigit() else 1, int(k) if k.isdigit() else 0, x.get("title") or "", round((x.get("duration") or 0) / 60), code(x["id"]), (x.get("description") or "")[:160]])
+                good = bool(rows) and all(plays(asset("XM0" + bytes.fromhex(r[4][2:]).decode(), "providers")) for r in (rows[0], rows[-1]))   # a lock is on a whole show
+        except Fail as e:
+            if e.code != 404:
+                raise
+            good = False
+        if not good:
+            known[i] = [DAY, 0]
+            return
+        rating = next((r["code"] for r in sorted(a.get("ratings") or [], key=lambda r: r.get("ratingsBody") != "MPAA") if r.get("ratingsBody") in ("MPAA", "V-Chip")), "")
+        about = a.get("descriptions") or {}
+        known[i] = [DAY, 1, round((a.get("runtime") or 0) / 60), number(a.get("originalReleaseYear")), rating, "|".join(g.get("value") or "" for g in a.get("genres") or []), a["title"], (about.get("medium") or about.get("large") or about.get("small") or "")[:320], rows]
+    failed = s.each(sorted(found), look)
+    for i in failed:
+        if i in was:
+            known[i] = was[i]
+    old["xumo"], titles, episodes = known, [], {}
+    for i, c in known.items():
+        if not c[1]:
+            continue
+        show, names = found[i]
+        kinds = [k for k in c[5].split("|") if k]
+        kinds = sorted(kinds, key=lambda k: FIRST.index(KIND[k.lower()]) if k.lower() in KIND else 99) + sorted((n for n in names if n.lower() in KIND), key=lambda n: FIRST.index(KIND[n.lower()]))
+        name = c[6].title() if c[6].isupper() and len(c[6]) > 4 else c[6]
+        t = Title(name, c[3], len({r[0] for r in c[8]}) if show else c[2], c[4], "m" + i[3:], code(i), kinds, "Películas en Español" in names, 14000 + max(0, c[3] - 1960) * 100 + (12000 if "Most Popular" in names else 0), c[7], show)
+        titles.append(t)
+        if show:
+            episodes[t.refs[0]] = c[8]
+    s.say(f"{sum(not c[1] for c in known.values())} of {len(found)} titles are copy-protected or short and stay out")
+    return titles, episodes
 
 
 # ---- together ----
@@ -460,12 +636,15 @@ def main(folder):
     if OLD:
         try:
             last = Service("", "Last time").get(OLD)
-            old = {"tubi": last.get("tubi") or {}, "years": last.get("years") or {}}
+            old = {k: last.get(k) or {} for k in ("tubi", "years", "xumo")}
+            old["more"] = {}
+            for n in range(last.get("parts") or 0):   # the long list is too long for one file
+                old["more"].update(Service("", "Last time").get(OLD.replace("memory.json", f"more-{n}.json")))
         except (Fail, AttributeError) as e:
             print("No memory of the last run:", e)
-    kinds = [(Service("P", "Pluto"), pluto), (Service("X", "Plex"), plex), (Service("T", "Tubi"), tubi)]
+    kinds = [(Service("P", "Pluto"), pluto), (Service("X", "Plex"), plex), (Service("T", "Tubi"), tubi), (Service("M", "Xumo"), xumo)]
     for s, _ in kinds:
-        s.end = time.time() + 3000
+        s.end = time.time() + (3000 if s.key != "T" else 3000 + CRAWL)
 
     def run(k):
         s, ask = k
@@ -479,7 +658,7 @@ def main(folder):
                 t = t.tb_next
             s.say(f"FAILED, unexpected answer ({type(e).__name__}: {e}, line {t.tb_lineno})"[:200])
         return [], {}
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(4) as pool:
         answers = list(pool.map(run, kinds))
     for (s, _), (titles, _) in zip(kinds, answers):
         s.say(f"{sum(not t.show for t in titles)} movies, {sum(t.show for t in titles)} shows, {s.requests} requests")
@@ -503,7 +682,7 @@ def main(folder):
                     for e in episodes.get(r) or []:
                         k = (e[0], e[1]) if e[1] else (e[0], same(e[2]))
                         rows.setdefault(k, e)
-                        if e[4][0] == "X":   # the copy that a browser may play, for the Watch page
+                        if e[4][0] in "XM":   # the copy that a browser may play, for the Watch page
                             web.setdefault(k, e[4])
                 if not rows:
                     continue
@@ -521,7 +700,7 @@ def main(folder):
             at = len(index[letter])
             for t in l:
                 if not show:
-                    t.web = any(r[0] == "X" for r in t.refs)
+                    t.web = any(r[0] in "XM" for r in t.refs)
             index[letter].append([n, slug(n), len(l), sum(t.web for t in l)])
             files[f"{letter}-{slug(n)}.json"] = [[t.name, t.year, t.minutes, t.rating, t.poster, ";".join(t.refs)] for t in l]
             files[f"a-{letter}-{slug(n)}.json"] = {t.refs[0]: t.about for t in l if t.about}
@@ -529,7 +708,9 @@ def main(folder):
     for n in range(SHARDS):
         files[f"e-{n}.json"] = shards.get(n, {})
     index["notes"] = NOTES
-    files["find.json"], files["index.json"], files["memory.json"] = find, index, {"tubi": old.get("tubi") or {}, "years": known}
+    files["find.json"], files["index.json"], files["memory.json"] = find, index, {"tubi": old.get("tubi") or {}, "xumo": old.get("xumo") or {}, "years": known, "parts": PARTS}
+    for n in range(PARTS):
+        files[f"more-{n}.json"] = {k: v for k, v in (old.get("more") or {}).items() if int(k[1:]) % PARTS == n}
     os.makedirs(folder, exist_ok=True)
     size = 0
     for name, j in files.items():
