@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["streamers.py", ".github/workflows/streamers.yml"]
+    paths: ["streamers.py", "live.py", ".github/workflows/streamers.yml"]
 permissions:
   contents: write
 concurrency:
@@ -31,3 +31,17 @@ jobs:
           git add .
           git commit -q -m "Streamers"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" streamers
+      - name: Who is live, for when the Worker doesn't answer
+        env:
+          KICK_CLIENT_ID: ${{ secrets.KICK_CLIENT_ID }}
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
+        run: |
+          N="$RUNNER_TEMP/out/streamers.json"; [ -f "$N" ] || N="$RUNNER_TEMP/old/streamers.json"
+          python3 live.py "$N" "$RUNNER_TEMP/live"
+          cd "$RUNNER_TEMP/live" 2>/dev/null || exit 0
+          git init -q -b live
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add live.json
+          git commit -q -m "Live"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" live
