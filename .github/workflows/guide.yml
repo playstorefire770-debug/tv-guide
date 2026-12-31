@@ -32,6 +32,7 @@ jobs:
         run: |
           guide=$(git hash-object -w "$RUNNER_TEMP/out/guide.json")
           details=$(git hash-object -w "$RUNNER_TEMP/out/details.json")
-          tree=$(printf '100644 blob %s\t%s\n' "$details" details.json "$guide" guide.json | git mktree)
+          extra=$(git hash-object -w "$RUNNER_TEMP/out/extra.json")
+          tree=$(printf '100644 blob %s\t%s\n' "$details" details.json "$extra" extra.json "$guide" guide.json | git mktree)
           commit=$(git commit-tree "$tree" -m "Guide")
           git push --force origin "$commit:refs/heads/data"
