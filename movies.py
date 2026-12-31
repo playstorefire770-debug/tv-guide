@@ -68,6 +68,7 @@ class Title:
 
 
 THIS_YEAR = time.gmtime(build.NOW).tm_year
+AGAIN = [False]   # is there more of the long list to look at? Then the workflow starts the next run by itself
 
 
 def number(v):
@@ -364,7 +365,7 @@ def tubi_more(s, old, listed, episodes):
             known[k] = c
             asked[0] += 1
             asked[1] += c[1]
-    with ThreadPoolExecutor(12) as pool:
+    with ThreadPoolExecutor(20) as pool:
         def safe(job):
             try:
                 look(job)
@@ -382,7 +383,9 @@ def tubi_more(s, old, listed, episodes):
         out.append(Title(c[7], c[3], len({r[0] for r in c[10]}) if show else c[2], c[4], c[9], ref, kinds, c[6] == "Spanish", 1000 + max(0, c[3] - 1960) * 20 - (900 if c[6] not in ("English", "Spanish", "") else 0) + (200 if c[4] in ("PG", "PG-13", "R") else 0), c[8], show))
         if show:
             episodes[ref] = c[10]
-    s.say(f"long list: {len(now)} titles, {asked[0]} looked at in this run, {asked[1]} of those can be played, {sum(k not in known for k in now if 'T:' + k[1:] not in listed)} still to look at")
+    left = sum(k not in known for k in now if "T:" + k[1:] not in listed)
+    AGAIN[0] = left > 0 and asked[0] >= 500   # one that hardly gets answers doesn't call the next
+    s.say(f"long list: {len(now)} titles, {asked[0]} looked at in this run, {asked[1]} of those can be played, {left} still to look at")
     return out
 
 
@@ -635,13 +638,15 @@ def main(folder):
     began, old = time.time(), {}
     if OLD:
         try:
-            last = Service("", "Last time").get(OLD)
+            last = Service("", "Last time").get(OLD + f"?{int(time.time())}")
             old = {k: last.get(k) or {} for k in ("tubi", "years", "xumo")}
             old["more"] = {}
             for n in range(last.get("parts") or 0):   # the long list is too long for one file
-                old["more"].update(Service("", "Last time").get(OLD.replace("memory.json", f"more-{n}.json")))
+                old["more"].update(Service("", "Last time").get(OLD.replace("memory.json", f"more-{n}.json?{int(time.time())}")))
         except (Fail, AttributeError) as e:
             print("No memory of the last run:", e)
+            if "more" in old:   # it is there, but didn't come whole: rather no new catalog than a smaller one
+                return 1
     kinds = [(Service("P", "Pluto"), pluto), (Service("X", "Plex"), plex), (Service("T", "Tubi"), tubi), (Service("M", "Xumo"), xumo)]
     for s, _ in kinds:
         s.end = time.time() + (3000 if s.key != "T" else 3000 + CRAWL)
@@ -732,5 +737,5 @@ if __name__ == "__main__":
         os.makedirs(sys.argv[1], exist_ok=True)
         error = sys.exc_info()[1]
         with open(os.path.join(sys.argv[1], "log.json"), "w") as f:
-            json.dump({"at": build.NOW * 1000, "ok": code == 0, "notes": NOTES, "error": repr(error)[:500] if error else ""}, f)
+            json.dump({"at": build.NOW * 1000, "ok": code == 0, "again": code == 0 and AGAIN[0], "notes": NOTES, "error": repr(error)[:500] if error else ""}, f)
     sys.exit(code)
