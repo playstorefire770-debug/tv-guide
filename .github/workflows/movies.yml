@@ -1,7 +1,7 @@
 name: movies
 on:
   schedule:
-    - cron: "43 8 * * *"
+    - cron: "43 2,8,14,20 * * *"
   workflow_dispatch:
   push:
     branches: [main]
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   movies:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
