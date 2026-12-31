@@ -18,11 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Read the names
+        id: names
+        continue-on-error: true          # the list of who is live is made from the last names then
         run: |
           mkdir -p "$RUNNER_TEMP/old"
           if git fetch -q --depth 1 origin streamers; then for f in streamers.json memory.json; do git show FETCH_HEAD:$f > "$RUNNER_TEMP/old/$f" || true; done; fi
           python3 streamers.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/out"
       - name: Publish as the only commit of its branch
+        if: steps.names.outcome == 'success'
         run: |
           cd "$RUNNER_TEMP/out" 2>/dev/null || { echo "Nothing to publish"; exit 0; }
           git init -q -b streamers
@@ -45,3 +48,7 @@ jobs:
           git add live.json
           git commit -q -m "Live"
           git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" live
+      - name: Say so when the names couldn't be read
+        if: steps.names.outcome == 'failure'
+        run: |
+          echo "The database couldn't be reached. The last list of names stays."; exit 1
