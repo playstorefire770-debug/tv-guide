@@ -445,9 +445,9 @@ def roku(s, old):
     for i, t in stations.items():
         if not have or name_key(t["title"]) in have:
             continue
-        if i in known and today - known[i].get("day", 0) < 7:
+        if i in known and today - known[i].get("day", 0) < 7 and known[i].get("name") == t["title"].strip():   # another name: another channel, so it is looked at again
             out[i] = known[i]
-        elif today - no.get(i, 0) >= 7:
+        elif i in known or today - no.get(i, 0) >= 7:
             ask.append(i)
 
     def look(i):
