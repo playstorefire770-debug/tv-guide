@@ -1,5 +1,6 @@
 """Makes the shared TV guide: python build.py <output folder>. Writes guide.json and details.json there, or nothing at all (exit 1)."""
 import email.utils, gzip, http.client, json, os, re, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, uuid, zlib
+from xml.etree import ElementTree
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -12,6 +13,7 @@ TUBI_LIST = env("GUIDE_TUBI_LIST", "https://raw.githubusercontent.com")
 TUBI = env("GUIDE_TUBI", "https://tubitv.com")
 XUMO = env("GUIDE_XUMO", "https://valencia-app-mds.xumo.com")
 ROKU = env("GUIDE_ROKU", "https://app.roku.com")
+LISTS = env("GUIDE_LISTS", "https://raw.githubusercontent.com")
 OLD = env("GUIDE_OLD", "")
 
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -177,7 +179,7 @@ class Service:
                 q = urllib.request.Request(url, data, {"User-Agent": AGENT, "Accept": "*/*", "Accept-Encoding": "gzip", **(headers or {})})
                 with urllib.request.urlopen(q, timeout=TIMEOUT) as r:
                     body = r.read()
-                    if r.headers.get("Content-Encoding") == "gzip":
+                    if r.headers.get("Content-Encoding") == "gzip" or body[:2] == b"\x1f\x8b":
                         body = gzip.decompress(body)
                 text = body.decode("utf-8", "replace") if plain else json.loads(body)
                 self.bad = 0
@@ -511,6 +513,61 @@ def roku(s, old):
     return {"r": {"data": data}, "rx": no}
 
 
+ADDRESSES = {}   # of the channels in channels.json: extra.json
+
+
+def extra(s, old):
+    """The channels of channels.json. That list was made by hand: free, no lock, breaks that are marked, and nobody else here has them. Public lists on GitHub
+    say where they are today and what is on. A channel that isn't in those lists any more is left out until it comes back."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "channels.json"), encoding="utf-8") as f:
+        wanted = json.load(f)
+    one = LISTS + "/BuddyChewChew/localnow-playlist-generator/main/"
+    where, last = {}, ""
+    for line in s.get(one + "localnow.m3u", plain=True).splitlines():
+        i = re.search(r"[?&]ads\.playbackid=([0-9A-Fa-f-]{36})", line)
+        if line.startswith("https://") and i:
+            q = urllib.parse.urlsplit(line.strip())
+            pairs = dict(urllib.parse.parse_qsl(q.query, keep_blank_values=True))     # ads.n5=ip & ads.v5=1.2.3.4: what is empty, and whose address the list was made from, stays out
+            for k in [k for k in pairs if re.fullmatch(r"ads\.n[0-9]+", k)]:
+                v = k.replace("ads.n", "ads.v")
+                if not pairs.get(v) or pairs[k] == "ip":
+                    pairs.pop(k), pairs.pop(v, None)
+            where.setdefault(i[1].upper(), urllib.parse.urlunsplit(q._replace(query=urllib.parse.urlencode(pairs, quote_via=urllib.parse.quote))))
+        elif line.startswith("#EXTINF"):
+            i = re.search(r'tvg-id="LN_([^"]+)"', line)
+            last = i[1].upper() if i else ""
+        elif line.startswith("https://") and last:
+            where.setdefault(last, line.strip().split("?")[0])
+    some(where)
+    data, by = [], {}
+    for c in wanted:
+        u = c.get("u") or where.get((c.get("l") or "").upper())
+        if not u:
+            continue
+        ADDRESSES[c["id"]] = u
+        data.append({"id": c["id"], "name": c["n"], "k": c["k"], **({"x": c["x"]} if c.get("x") else {}), **({"h": 1} if c.get("h") else {})})
+        by[c.get("l") or c.get("e") or ""] = c["id"]
+    try:
+        for p in ElementTree.fromstring(s.get(one + "epg.xml", plain=True).encode()).iter("programme"):
+            i = by.get(p.get("channel", "")[3:])
+            if i:
+                a, b = (datetime.strptime(p.get(k), "%Y%m%d%H%M%S %z").timestamp() for k in ("start", "stop"))
+                s.add(i, a, b, p.findtext("title"), p.findtext("sub-title"), p.findtext("desc"))
+    except (Fail, ElementTree.ParseError, *BAD_SHAPE) as e:
+        s.say(f"no schedule of the first list ({type(e).__name__}: {e})"[:160])
+        s.missing.update("s:" + c["id"] for c in wanted if c.get("l"))
+    try:
+        for i, c in s.get(LISTS + "/matthuisman/i.mjh.nz/master/SamsungTVPlus/.channels.json.gz")["regions"]["us"]["channels"].items():
+            if i in by:
+                l = c.get("programs") or []
+                for (a, title), b in zip(l, [q[0] for q in l[1:]] + [l[-1][0] + 7200 if l else 0]):
+                    s.add(by[i], a, min(b, a + 86400), title, "", "")
+    except (Fail, *BAD_SHAPE) as e:
+        s.say(f"no schedule of the second list ({type(e).__name__}: {e})"[:160])
+        s.missing.update("s:" + c["id"] for c in wanted if c.get("u"))
+    return {"s": {"data": some(data)}}
+
+
 # ---- Together ----
 
 def old_file(name):
@@ -548,7 +605,7 @@ def main(folder):
     was = old_file("")
     old = was or {}
     notes = old_file("details.json") or {} if old else {}
-    kinds = [(Service("p", "Pluto"), pluto, "p", "pc"), (Service("x", "Plex"), plex, "x", "xc"), (Service("t", "Tubi"), tubi, "t"), (Service("m", "Xumo"), xumo), (Service("r", "Roku"), roku, "r", "rx")]
+    kinds = [(Service("p", "Pluto"), pluto, "p", "pc"), (Service("x", "Plex"), plex, "x", "xc"), (Service("t", "Tubi"), tubi, "t"), (Service("m", "Xumo"), xumo), (Service("r", "Roku"), roku, "r", "rx"), (Service("s", "Extra"), extra, "s")]
 
     def run(k):
         s, ask = k[:2]
@@ -562,7 +619,7 @@ def main(folder):
             while t.tb_next:
                 t = t.tb_next
             return {}, f"unexpected answer ({type(e).__name__}: {e}, line {t.tb_lineno})"[:200]
-    with ThreadPoolExecutor(5) as pool:
+    with ThreadPoolExecutor(6) as pool:
         answers = list(pool.map(run, kinds))
     if all(error for _, error in answers):
         for (s, *_), (_, error) in zip(kinds, answers):
@@ -570,7 +627,7 @@ def main(folder):
         print("Nothing published: no service answered")
         return 1
 
-    guide = {"v": 1, "at": NOW * 1000, "to": TO * 60000, "p": {"data": []}, "pc": {"data": []}, "x": {"MediaContainer": {"Channel": []}}, "xc": [], "t": {"data": []}, "r": {"data": []}, "rx": {}}
+    guide = {"v": 1, "at": NOW * 1000, "to": TO * 60000, "p": {"data": []}, "pc": {"data": []}, "x": {"MediaContainer": {"Channel": []}}, "xc": [], "t": {"data": []}, "r": {"data": []}, "rx": {}, "s": {"data": []}}
     rows, texts = {}, {}
     for (s, _, *names), (part, error) in zip(kinds, answers):
         if error:
@@ -581,7 +638,7 @@ def main(folder):
             s.rows, s.texts = {}, {}
             left = keep_old(s.rows, s.texts, old, notes, lambda k: k.startswith(s.key + ":"))
             # the channels of the first two stay even when their old shows are over: those lists must never go empty
-            if names and old.get(names[0]) and (left or s.key in "pxr"):
+            if names and old.get(names[0]) and (left or s.key in "pxrs"):
                 part = {n: old[n] for n in names if n in old}
             s.say(f"FAILED, {error}; " + (f"the old part stays, {left} shows aren't over" if left else "no old shows left to keep"))
         elif s.missing:
@@ -593,13 +650,13 @@ def main(folder):
     guide["shows"] = {k: [r for _, r in sorted(l.items())] for k, l in rows.items() if l}
     details = {"at": guide["at"], "d": {k: [[a, t] for a, t in sorted(l.items())] for k, l in texts.items() if l}}
 
-    lists = {"p": guide["p"]["data"], "x": guide["x"]["MediaContainer"]["Channel"], "t": [c for c in guide["t"]["data"] if c["on"]], "r": guide["r"]["data"]}
+    lists = {"p": guide["p"]["data"], "x": guide["x"]["MediaContainer"]["Channel"], "t": [c for c in guide["t"]["data"] if c["on"]], "r": guide["r"]["data"], "s": guide["s"]["data"]}
     for s, *_ in kinds:
         mine = [l for k, l in guide["shows"].items() if k.startswith(s.key + ":")]
         s.say(f"{len(lists.get(s.key, mine))} channels, {sum(map(len, mine))} shows, {s.requests} requests")
     guide["notes"] = NOTES
     os.makedirs(folder, exist_ok=True)
-    ready = [(os.path.join(folder, n), json.dumps(j, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")) for n, j in (("guide.json", guide), ("details.json", details))]
+    ready = [(os.path.join(folder, n), json.dumps(j, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")) for n, j in (("guide.json", guide), ("details.json", details), ("extra.json", ADDRESSES or old_file("extra.json") or {}))]
     for path, body in ready:
         with open(path + ".part", "wb") as f:
             f.write(body)
