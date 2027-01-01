@@ -10,6 +10,7 @@ XUMO = env("MOVIES_XUMO", "https://valencia-app-mds.xumo.com")
 XUMO_PAGE = env("MOVIES_XUMO_PAGE", "https://play.xumo.com")
 CRAWL = int(env("MOVIES_CRAWL", "2100"))   # seconds for the long list of the third service: what a run doesn't manage, the next one does
 OLD = env("MOVIES_OLD", "")
+RETRY = float(env("MOVIES_RETRY", "1"))   # 0 in the test: no waiting
 DAY = int(time.time() // 86400)
 SHARDS, PARTS = 100, 12
 MOVIES = ["Action", "Comedy", "Drama", "Romance", "Thriller & Mystery", "Crime", "Horror", "Sci-Fi & Fantasy", "Western", "Kids & Family", "Animation & Anime", "Documentary", "Music", "Faith", "Classics", "En Español"]
@@ -247,7 +248,23 @@ def tubi(s, old):
             kinds = sorted((k for k in i.get("tags") or []), key=lambda k: FIRST.index(KIND[k.lower()]) if k.lower() in KIND else 99)
             year = number(i.get("year"))
             found[ref] = Title(i["title"], year, 0 if show else round(i["duration"] / 60), rating, art, ref, kinds, i.get("lang") == "Spanish" or name == "espanol", 24000 + max(0, year - 1960) * 150 + (15000 if name == "most_popular" else 0), i.get("description"), show)
-    s.each(sorted(names), listing)
+    gone = []
+
+    def category_page(name):              # a page that isn't there: some come and go with the season and the place. Asked again later, for now and then that answer is wrong
+        try:
+            listing(name)
+        except Fail as e:
+            if e.code != 404:
+                raise
+            gone.append(name)
+    s.each(sorted(names), category_page)
+    for wait in (20, 40):
+        if gone and not s.stop:
+            time.sleep(wait * RETRY)
+            again, gone[:] = sorted(gone), []
+            s.each(again, category_page)
+    if gone:
+        s.say(f"{len(gone)} of {len(names)} categories aren't there now: {', '.join(sorted(gone))}. Their titles come with the long list"[:900])
     build.some(found, "titles")
     listed = set(found)
     checked = {}
@@ -683,7 +700,7 @@ def main(folder):
     for show, letter, names in ((False, "m", MOVIES), (True, "s", SHOWS)):
         boxes = {n: [] for n in names}
         for t in titles:
-            if t.show != show:
+            if t.show != show or show and re.search(r"[-–:]\s*trailers?\s*$", t.name, re.I):   # trailers that are listed as shows
                 continue
             if show:   # the episodes of all its places together, each once
                 rows, web = {}, {}
