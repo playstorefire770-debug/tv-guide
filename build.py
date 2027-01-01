@@ -279,10 +279,26 @@ def parts(l, n):
 
 # ---- The four services. Each gives its parts of guide.json and fills rows, texts and missing. ----
 
+def region(j):
+    """Pluto says for which country it answers. GitHub's computers are mostly in the United States, but not always, and then the lists are those of another country: other numbers, nothing of ours plays."""
+    return str((j.get("session") or {}).get("activeRegion") or "").upper()
+
+
+def away():
+    """The country this computer seems to be in when it isn't the United States, or ""."""
+    try:
+        r = region(Service("", "Where").get(BOOT + "/v4/start?appName=web&appVersion=8.0.0&deviceVersion=120&deviceModel=web&deviceMake=chrome&deviceType=web&clientModelNumber=1.0.0&serverSideAds=false&clientID=" + str(uuid.uuid4())))
+    except (Fail, *BAD_SHAPE):
+        return ""
+    return "" if r in ("", "US") else r
+
+
 def pluto(s, old):
     def new_session():
         j = s.get(BOOT + "/v4/start?appName=web&appVersion=8.0.0&deviceVersion=120&deviceModel=web&deviceMake=chrome&deviceType=web"
                   "&clientModelNumber=1.0.0&serverSideAds=false&clientID=" + str(uuid.uuid4()))
+        if region(j) not in ("", "US"):
+            raise Fail(f"it answers for another country ({region(j)})")
         return j["servers"]["channels"], {"Authorization": "Bearer " + j["sessionToken"]}
     s.new_session = new_session
     out = {"p": {"data": []}, "pc": old.get("pc") or {"data": []}}
@@ -714,6 +730,18 @@ def main(folder):
     was = old_file("")
     old = was or {}
     notes = old_file("details.json") or {} if old else {}
+    place = away()
+    if place:
+        print(f"This computer is in another country: {place}")
+        NOTES.append(f"Asked from another country: {place}")
+        last = {"guide.json": old, "details.json": notes, "extra.json": old_file("extra.json") or {}}
+        if all(last.values()) and NOW * 1000 - old.get("at", 0) < 9 * 3600000:   # the last guide is good for some more hours, and the next run is soon
+            os.makedirs(folder, exist_ok=True)
+            for n, j in last.items():
+                with open(os.path.join(folder, n), "wb") as f:
+                    f.write(json.dumps(j, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
+            print("The last guide stays")
+            return 0
     kinds = [(Service("p", "Pluto"), pluto, "p", "pc"), (Service("x", "Plex"), plex, "x", "xc"), (Service("t", "Tubi"), tubi, "t"), (Service("m", "Xumo"), xumo), (Service("r", "Roku"), roku, "r", "rx"), (Service("s", "Extra"), extra, "s")]
 
     def run(k):
