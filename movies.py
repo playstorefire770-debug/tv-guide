@@ -98,6 +98,8 @@ def pluto(s, old):
     def new_session():
         j = s.get(build.BOOT + "/v4/start?appName=web&appVersion=8.0.0&deviceVersion=120&deviceModel=web&deviceMake=chrome&deviceType=web"
                   "&clientModelNumber=1.0.0&serverSideAds=false&clientID=" + str(uuid.uuid4()))
+        if build.region(j) not in ("", "US"):
+            raise Fail(f"it answers for another country ({build.region(j)})")
         return j["servers"]["vod"], {"Authorization": "Bearer " + j["sessionToken"]}
     s.new_session = new_session
     cats = build.some(s.ask("/v4/vod/categories?includeItems=false&offset=1000&page=1")["categories"], "categories")
@@ -653,6 +655,12 @@ def slug(name):
 
 def main(folder):
     began, old = time.time(), {}
+    place = build.away()
+    if place:                             # its lists would have other titles, and they don't play at home. The next run gets another computer
+        NOTES.append(f"Asked from another country: {place}. The last catalog stays")
+        print(NOTES[-1])
+        AGAIN[0] = env("GITHUB_EVENT_NAME", "") != "workflow_dispatch"   # once more right away, but only once
+        return 0
     if OLD:
         try:
             last = Service("", "Last time").get(OLD + f"?{int(time.time())}")
