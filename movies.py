@@ -60,12 +60,25 @@ def category(kinds, spanish, year, show):
 
 
 class Title:
-    __slots__ = ("name", "year", "minutes", "rating", "poster", "refs", "kinds", "spanish", "score", "about", "show", "web", "unsure")
+    __slots__ = ("name", "year", "minutes", "rating", "poster", "refs", "kinds", "spanish", "score", "about", "show", "web", "unsure", "lang")
 
     def __init__(self, name, year, minutes, rating, poster, ref, kinds, spanish, score, about, show):
         self.name, self.year, self.minutes, self.rating, self.poster, self.refs = name.strip(), year, minutes, rating or "", poster, [ref]
         self.kinds, self.spanish, self.score, self.about, self.show = kinds, spanish, score, re.sub(r"\s+", " ", about or "").strip()[:320], show
         self.unsure = False
+        self.lang = None                  # None: nobody says. "": English
+
+
+LANGS = {"castilian": "Spanish", "mandarin": "Chinese", "cantonese": "Chinese", "tagalog": "Filipino", "creoles and pidgins": "Creole", "farsi": "Persian", "flemish": "Dutch", "greek": "Greek", "norwegian": "Norwegian", "panjabi": "Punjabi", "no linguistic content": "", "english": "", "undetermined": None, "multiple languages": None}
+
+
+def language(text):
+    """The language a title is in, as the third service names it: "French, English" is French, "Greek, Modern (1453-)" is Greek. English is "", unknown is None."""
+    w = re.sub(r"\(.*?\)", "", str(text or "")).split(",")[0].split(";")[0].strip()
+    w = re.sub(r"\s+(?:bokm.l|nynorsk|min nan|simplified|traditional|languages?)$", "", w, flags=re.I)
+    if not re.fullmatch(r"[A-Za-z][A-Za-z -]{2,24}", w):
+        return None
+    return LANGS[w.lower()] if w.lower() in LANGS else w.title()
 
 
 THIS_YEAR = time.gmtime(build.NOW).tm_year
@@ -250,6 +263,7 @@ def tubi(s, old):
             kinds = sorted((k for k in i.get("tags") or []), key=lambda k: FIRST.index(KIND[k.lower()]) if k.lower() in KIND else 99)
             year = number(i.get("year"))
             found[ref] = Title(i["title"], year, 0 if show else round(i["duration"] / 60), rating, art, ref, kinds, i.get("lang") == "Spanish" or name == "espanol", 24000 + max(0, year - 1960) * 150 + (15000 if name == "most_popular" else 0), i.get("description"), show)
+            found[ref].lang = language(i.get("lang"))
     gone = []
 
     def category_page(name):              # a page that isn't there: some come and go with the season and the place. Asked again later, for now and then that answer is wrong
@@ -400,6 +414,7 @@ def tubi_more(s, old, listed, episodes):
         kinds = sorted((x for x in c[5].split("|") if x), key=lambda x: FIRST.index(KIND[x.lower()]) if x.lower() in KIND else 99)
         # behind the titles of the other lists: many of these are small films
         out.append(Title(c[7], c[3], len({r[0] for r in c[10]}) if show else c[2], c[4], c[9], ref, kinds, c[6] == "Spanish", 1000 + max(0, c[3] - 1960) * 20 - (900 if c[6] not in ("English", "Spanish", "") else 0) + (200 if c[4] in ("PG", "PG-13", "R") else 0), c[8], show))
+        out[-1].lang = language(c[6])
         if show:
             episodes[ref] = c[10]
     left = sum(k not in known for k in now if "T:" + k[1:] not in listed)
@@ -507,6 +522,7 @@ def merge(lists):
                     if t.refs[0][0] not in [r[0] for r in u.refs]:
                         u.refs.append(t.refs[0])
                     u.year, u.rating, u.poster, u.about = min(t.year or 9999, u.year or 9999) % 9999, u.rating or t.rating, u.poster or t.poster, u.about or t.about
+                    u.lang = u.lang if u.lang is not None else t.lang
                     u.spanish, u.score = u.spanish and t.spanish, max(u.score, t.score) + (5000 if t.refs[0][0] == "X" else 0)
                     break
             else:
@@ -706,7 +722,7 @@ def main(folder):
     files, shards, find = {}, {}, []
     index = {"v": 1, "at": build.NOW * 1000, "m": [], "s": []}
     for show, letter, names in ((False, "m", MOVIES), (True, "s", SHOWS)):
-        boxes = {n: [] for n in names}
+        boxes, tongues = {n: [] for n in names}, {}
         for t in titles:
             if t.show != show or show and re.search(r"[-–:]\s*trailers?\s*$", t.name, re.I):   # trailers that are listed as shows
                 continue
@@ -726,6 +742,8 @@ def main(folder):
                 t.web = bool(web)
                 t.minutes = len(seasons)
                 shards.setdefault(zlib.crc32(t.refs[0].encode()) % SHARDS, {})[t.refs[0]] = [[n, l] for n, l in seasons.items()]
+            if t.lang is None and t.spanish:
+                t.lang = "Spanish"
             boxes[category(t.kinds, t.spanish, t.year, show)].append(t)
         for n in names:
             l = sorted(boxes[n], key=lambda t: (-t.score, t.name))
@@ -736,9 +754,22 @@ def main(folder):
                 if not show:
                     t.web = any(r[0] in "XM" for r in t.refs)
             index[letter].append([n, slug(n), len(l), sum(t.web for t in l)])
-            files[f"{letter}-{slug(n)}.json"] = [[t.name, t.year, t.minutes, t.rating, t.poster, ";".join(t.refs)] for t in l]
+            row = lambda t: [t.name, t.year, t.minutes, t.rating, t.poster, ";".join(t.refs)] + ([t.lang] if t.lang else [])   # the language only when it isn't English
+            files[f"{letter}-{slug(n)}.json"] = [row(t) for t in l]
+            for t in l:
+                if t.lang:
+                    tongues.setdefault(t.lang, []).append((t, row(t) + [at]))
             files[f"a-{letter}-{slug(n)}.json"] = {t.refs[0]: t.about for t in l if t.about}
             find += [[t.name, t.year, letter, at, t.refs[0]] + ([1] if t.web else []) for t in l]
+        # one list for each language, all categories in it: the last number of a row says which. Those with a few titles only go together
+        few = [n for n, l in tongues.items() if len(l) < 15]
+        other = [x for n in few for x in tongues.pop(n)]
+        index["l" + letter] = []
+        for n, l in sorted(tongues.items(), key=lambda x: -len(x[1])) + ([("Other languages", other)] if other else []):
+            l.sort(key=lambda x: (-x[0].score, x[0].name))
+            index["l" + letter].append([n, slug(n), len(l)])
+            files[f"{letter}-l-{slug(n)}.json"] = [row for _, row in l]
+    index["eps"] = sum(len(l) for s in shards.values() for show in s.values() for _, l in show)
     for n in range(SHARDS):
         files[f"e-{n}.json"] = shards.get(n, {})
     index["notes"] = NOTES
