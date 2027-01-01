@@ -645,7 +645,7 @@ def main(folder):
                 old["more"].update(Service("", "Last time").get(OLD.replace("memory.json", f"more-{n}.json?{int(time.time())}")))
         except (Fail, AttributeError) as e:
             print("No memory of the last run:", e)
-            if "more" in old:   # it is there, but didn't come whole: rather no new catalog than a smaller one
+            if "more" in old or not (isinstance(e, Fail) and e.code == 404):   # it is there, but didn't come whole: rather no new catalog than a smaller one
                 return 1
     kinds = [(Service("P", "Pluto"), pluto), (Service("X", "Plex"), plex), (Service("T", "Tubi"), tubi), (Service("M", "Xumo"), xumo)]
     for s, _ in kinds:
@@ -670,6 +670,10 @@ def main(folder):
     if not answers[0][0] or not any(a[0] for a in answers[1:]):
         print("Nothing published: too little answered, the last catalog stays")
         return 1
+    for (s, _), (titles, _) in zip(kinds, answers):   # the two big ones: without them most of the catalog would be gone until the next run
+        if s.key in "XT" and not titles:
+            print("Nothing published:", s.name, "didn't answer, the last catalog stays")
+            return 1
     episodes = {k: v for a in answers for k, v in a[1].items()}
     titles = merge([a[0] for a in answers])
     known = years(titles, old.get("years") or {})
