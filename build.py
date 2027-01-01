@@ -1,16 +1,15 @@
 """Makes the shared TV guide: python build.py <output folder>. Writes guide.json and details.json there, or nothing at all (exit 1)."""
 import base64, email.utils, gzip, http.client, json, os, re, sys, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, uuid, zlib
-from xml.etree import ElementTree
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 env = os.environ.get
 BOOT = env("GUIDE_PLUTO_BOOT", "https://boot.pluto.tv")
 PLEX_USER = env("GUIDE_PLEX_USER", "https://plex.tv")
 PLEX_PAGE = env("GUIDE_PLEX_PAGE", "https://watch.plex.tv/")
 PLEX = env("GUIDE_PLEX", "https://epg.provider.plex.tv")
-TUBI_LIST = env("GUIDE_TUBI_LIST", "https://raw.githubusercontent.com")
 TUBI = env("GUIDE_TUBI", "https://tubitv.com")
+LN = env("GUIDE_LOCALNOW", "https://data-store-trans-cdn.api.cms.amdvids.com")
 XUMO = env("GUIDE_XUMO", "https://valencia-app-mds.xumo.com")
 ROKU = env("GUIDE_ROKU", "https://app.roku.com")
 LISTS = env("GUIDE_LISTS", "https://raw.githubusercontent.com")
@@ -21,7 +20,7 @@ AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, li
 AT_ONCE, PAUSE, TIMEOUT, TRIES = 6, 0.1, 25, 3
 LONGEST_WAIT = 120   # a service that wants a longer wait is left alone until the next run
 TIME_LIMIT = 720     # seconds for one service
-# Local stations of the third service: its public list has them only on some days. number, name, logo
+# Local stations of the third service: its own list only has those of one region. number, name, logo
 LOCAL = """
 687450	25 News KXXV / KRHD	https://canvas-lb.tubitv.com/opts/nFlppDwdl5Z3Zg==/336146fe-7a27-4e45-ac1c-b4d57c74ca6c/CHgQeDoFMS4xLjlAAQ==
 650251	Action News Jax	https://canvas-lb.tubitv.com/opts/0aGRcCxNNchxHw==/bd33bab9-1e4a-463f-82a9-c05828747be8/CHgQeDoFMS4xLjlAAQ==
@@ -360,21 +359,22 @@ def plex(s, old):
     return {"x": {"MediaContainer": {"Channel": channels}}, "xc": xc}
 
 
+OFF_DAYS = 30   # a channel of the third service that has been off for so long, and isn't in its own list either, is forgotten
+
+
+def tubi_list(s):
+    """The third service's own list of its live channels, the one it makes for search engines: {number: name}. The name is only good until the schedule gives the real one."""
+    page = s.get(TUBI + "/sitemaps/live.xml", plain=True)
+    return {i: urllib.parse.unquote(name).replace("-", " ").strip().title() or i for i, name in re.findall(r"<loc>\s*https?://[^/<\s]+/live/([0-9]+)/?([^/<?\s]*)[^<]*</loc>", page)}
+
+
 def tubi(s, old):
-    before = {c["id"]: c for c in (old.get("t") or {}).get("data") or []}
-    try:
-        text = s.get(TUBI_LIST + "/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u", plain=True)
-    except Fail as e:                     # somebody else's list, gone since the end of 2026: then the channels that we know already
-        s.say(f"no list of channels ({e}), asking for those of the last run")
-        text = ""
-    all_ = {}
-    for i, logo, name in re.findall(r'^#EXTINF:.*?tvg-id="([0-9]+)"(?:.*?tvg-logo="([^"]*)")?.*?",(.+)$', text, re.M):
-        all_.setdefault(i, {"id": i, "name": name.strip(), "logo": logo, "on": False, "about": ""})
-    for i, c in before.items():           # also those that fell out of that list: what Tubi doesn't play anymore is off
-        all_.setdefault(i, {**c, "on": False})
-    some(all_)
-    for i, name, logo in (l.split("\t") for l in LOCAL.strip().splitlines()):
+    today, before = NOW // 86400, {c["id"]: c for c in (old.get("t") or {}).get("data") or []}
+    all_ = {i: {**c, "on": False} for i, c in before.items()}
+    local = [l.split("\t") for l in LOCAL.strip().splitlines()]
+    for i, name, logo in local:
         all_.setdefault(i, {"id": i, "name": name, "logo": logo, "on": False, "about": ""})
+    lost = set()
 
     def work(l):
         for c in s.get(TUBI + "/oz/epg/programming?content_id=" + ",".join(l))["rows"]:
@@ -383,15 +383,45 @@ def tubi(s, old):
                 continue
             all_[i]["on"] = any(re.fullmatch(r"hlsv\d+", v.get("type") or "") and (v.get("manifest") or {}).get("url") for v in c.get("video_resources") or [])
             all_[i]["about"] = cut(c.get("description"))
+            if i not in before or not all_[i]["logo"]:   # a new one: its name and picture. Those that we have stay as they are
+                try:
+                    all_[i]["name"] = c["title"].strip() or all_[i]["name"]
+                    art = c["images"]["thumbnail"][0]
+                    all_[i]["logo"] = art if art.startswith("https://") else all_[i]["logo"]
+                except BAD_SHAPE:
+                    pass
             for p in c.get("programs") or []:
                 s.add(i, seconds(p["start_time"]), seconds(p["end_time"]), p.get("title"), p.get("episode_title"), p.get("description"))
-    for l in s.each(parts(list(all_), 20), work):
-        for i in l:
-            s.missing.add("t:" + i)
-            if i in before:
-                all_[i].update(on=before[i]["on"], about=before[i]["about"])
+
+    def ask(ids):
+        for l in s.each(parts(ids, 20), work):
+            for i in l:
+                lost.add(i)
+                s.missing.add("t:" + i)
+                if i in before:
+                    all_[i].update(on=before[i]["on"], about=before[i]["about"])
+    ask(list(all_))                       # first what is known already: whatever happens to the list, these have been asked
+    try:
+        own = some(tubi_list(s))
+        new = [i for i in own if i not in all_]
+        all_.update({i: {"id": i, "name": own[i], "logo": "", "on": False, "about": ""} for i in new})
+        ask(new)
+        s.say(f"{len(own)} from its own list, {len(all_) - len(own)} remembered, {len(new)} new" + (": " + ", ".join(all_[i]["name"] for i in new)[:200] if new and before else ""))
+    except Fail as e:
+        own = {}
+        s.say(f"its own list didn't come ({e}), {len(all_)} remembered, no new ones this time")
     if not any(c["on"] for c in all_.values()):
         raise Fail("not one channel is on")
+    stay, gone = {*own, *(l[0] for l in local)}, []
+    for i, c in list(all_.items()):       # "off": the day since when. Only those that may be forgotten have it
+        if c["on"] or i in stay:
+            c.pop("off", None)
+        elif own and i not in lost:
+            if today - c.setdefault("off", today) >= OFF_DAYS:
+                gone.append(all_.pop(i)["name"])
+                s.rows.pop("t:" + i, None), s.texts.pop("t:" + i, None)
+    if gone:
+        s.say(f"{len(gone)} forgotten, off for {OFF_DAYS} days: " + ", ".join(gone)[:200])
     return {"t": {"data": list(all_.values())}}
 
 
@@ -524,28 +554,38 @@ ADDRESSES = {}   # of the channels in channels.json: extra.json
 
 
 def extra(s, old):
-    """The channels of channels.json. That list was made by hand: free, no lock, breaks that are marked, and nobody else here has them. Public lists on GitHub
-    say where they are today and what is on. A channel that isn't in those lists any more is left out until it comes back."""
+    """The channels of channels.json. That list was made by hand: free, no lock, breaks that are marked, and nobody else here has them. Lists of the
+    services say what is on, and some also where. A channel that isn't in its list any more is left out until it comes back; when a whole list is gone, all stay as they were."""
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "channels.json"), encoding="utf-8") as f:
         wanted = json.load(f)
-    one = LISTS + "/BuddyChewChew/localnow-playlist-generator/main/"
-    where, last = {}, ""
-    for line in s.get(one + "localnow.m3u", plain=True).splitlines():
-        i = re.search(r"[?&]ads\.playbackid=([0-9A-Fa-f-]{36})", line)
-        if line.startswith("https://") and i:
-            q = urllib.parse.urlsplit(line.strip())
-            pairs = dict(urllib.parse.parse_qsl(q.query, keep_blank_values=True))     # ads.n5=ip & ads.v5=1.2.3.4: what is empty, and whose address the list was made from, stays out
-            for k in [k for k in pairs if re.fullmatch(r"ads\.n[0-9]+", k)]:
-                v = k.replace("ads.n", "ads.v")
-                if not pairs.get(v) or pairs[k] == "ip":
-                    pairs.pop(k), pairs.pop(v, None)
-            where.setdefault(i[1].upper(), urllib.parse.urlunsplit(q._replace(query=urllib.parse.urlencode(pairs, quote_via=urllib.parse.quote))))
-        elif line.startswith("#EXTINF"):
-            i = re.search(r'tvg-id="LN_([^"]+)"', line)
-            last = i[1].upper() if i else ""
-        elif line.startswith("https://") and last:
-            where.setdefault(last, line.strip().split("?")[0])
-    some(where)
+    had = {}
+
+    def addresses():                      # of the last run
+        if not had and OLD:
+            try:
+                had.update(s.get(urllib.parse.urljoin(OLD, "extra.json")))
+            except (Fail, *BAD_SHAPE) as e:
+                s.say(f"no addresses of the last run ({e})")
+        return had
+    # The first list, from the service itself: which channels it has, and what is on. Where they play is in channels.json ("a"): those addresses stay the same for months
+    first = {}
+    try:
+        first = {c["_id"].upper(): c.get("program") or [] for c in s.get(LN + "/live/epg/US/website?program_size=5")["channels"]}
+        ours = [c for c in wanted if c.get("l")]
+        gone = [c["n"] for c in ours if c["l"].upper() not in first]
+        if len(gone) > len(ours) * .3:    # so many at once is a fault, not news
+            raise Fail(f"{len(gone)} of ours are missing in it")
+        if gone:
+            s.say(f"not in the first list any more: {', '.join(gone)}"[:300])
+    except (Fail, *BAD_SHAPE) as e:
+        s.say(f"no answer from the first list ({type(e).__name__}: {e}); its channels stay"[:160])
+        first = {}
+        s.missing.update("s:" + c["id"] for c in wanted if c.get("l"))
+
+    def local(c):
+        if first and c["l"].upper() not in first:
+            return None
+        return f"https://{c['a']}?ads.cdnhost={c['a'].split('/')[0]}&ads.playbackid={c['l']}&ads.n3=qp_content_id&ads.v3={c['l']}"
     plan = {}
     try:   # a list with addresses and times in one, packed
         t = s.get(LG + "/api/v1.0/schedulelist", {"x-device-country": "US", "x-device-language": "en"}, plain=True).strip().strip('"')
@@ -555,37 +595,31 @@ def extra(s, old):
                     plan[c["channelId"]] = c
     except (Fail, zlib.error, *BAD_SHAPE) as e:
         s.say(f"no answer from the third list ({type(e).__name__}: {e})"[:160])
-        try:   # then the addresses of the last run
-            had = s.get(urllib.parse.urljoin(OLD, "extra.json")) if OLD else {}
-        except Fail:
-            had = {}
+        was = addresses()                 # then the addresses of the last run
         for c in wanted:
-            if c.get("g") and had.get(c["id"]):
-                plan[c["g"]] = {"mediaStaticUrl": had[c["id"]]}
+            if c.get("g") and was.get(c["id"]):
+                plan[c["g"]] = {"mediaStaticUrl": was[c["id"]]}
                 s.missing.add("s:" + c["id"])
     data, by = [], {}
     for c in wanted:
-        u = c.get("u") or (re.sub(r"=\[[A-Z_]+\]", "=", plan[c["g"]]["mediaStaticUrl"]) if c.get("g") in plan else where.get((c.get("l") or "").upper()))
+        u = c.get("u") or (re.sub(r"=\[[A-Z_]+\]", "=", plan[c["g"]]["mediaStaticUrl"]) if c.get("g") in plan else local(c) if c.get("l") else None)
         if not u:
             continue
         ADDRESSES[c["id"]] = u
         data.append({"id": c["id"], "name": c["n"], "k": c["k"], **({"x": c["x"]} if c.get("x") else {}), **({"h": 1} if c.get("h") else {})})
-        by[c.get("l") or c.get("e") or ""] = c["id"]
+        by[(c.get("l") or "").upper() or c.get("e") or ""] = c["id"]
         for p in (plan.get(c.get("g")) or {}).get("programs") or []:
             try:
                 a, b = (datetime.strptime(p[k], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() for k in ("startDateTime", "endDateTime"))
                 s.add(c["id"], a, b, p.get("programTitle"), "", p.get("description"))
             except BAD_SHAPE:
                 pass
-    try:
-        for p in ElementTree.fromstring(s.get(one + "epg.xml", plain=True).encode()).iter("programme"):
-            i = by.get(p.get("channel", "")[3:])
-            if i:
-                a, b = (datetime.strptime(p.get(k), "%Y%m%d%H%M%S %z").timestamp() for k in ("start", "stop"))
-                s.add(i, a, b, p.findtext("title"), p.findtext("sub-title"), p.findtext("desc"))
-    except (Fail, ElementTree.ParseError, *BAD_SHAPE) as e:
-        s.say(f"no schedule of the first list ({type(e).__name__}: {e})"[:160])
-        s.missing.update("s:" + c["id"] for c in wanted if c.get("l"))
+    for i, l in first.items():
+        for p in l if i in by else []:
+            try:
+                s.add(by[i], p["starts_at"], p["ends_at"], p.get("program_title"), p.get("episode_title"), p.get("program_description"))
+            except BAD_SHAPE:
+                pass
     try:
         for i, c in s.get(LISTS + "/matthuisman/i.mjh.nz/master/SamsungTVPlus/.channels.json.gz")["regions"]["us"]["channels"].items():
             if i in by:
@@ -595,7 +629,52 @@ def extra(s, old):
     except (Fail, *BAD_SHAPE) as e:
         s.say(f"no schedule of the second list ({type(e).__name__}: {e})"[:160])
         s.missing.update("s:" + c["id"] for c in wanted if c.get("u"))
+    own = {c["m"]: c["id"] for c in wanted if c.get("m") and c["id"] in ADDRESSES}
+    try:
+        xumo_more(s, own)
+    except (Fail, *BAD_SHAPE) as e:
+        s.say(f"no schedule of Xumo ({type(e).__name__}: {e})"[:160])
+        s.missing.update("s:" + i for i in own.values())
     return {"s": {"data": some(data)}}
+
+
+def xumo_more(s, own):
+    """What is on at the channels that have a number there ("m"), from Xumo itself: six hours at a time, fifty channels at a time. The order of the channels is
+    the same each time, so after the first round only the pages with ours are asked for."""
+    if not own:
+        return
+    pages, done = list(range(0, 1000, 50)), set()
+    now = datetime.now(timezone.utc)
+    now = now.replace(hour=now.hour // 6 * 6, minute=0, second=0, microsecond=0)
+    for n in range(5):                    # a day and a bit
+        t, ours = now + timedelta(hours=6 * n), []
+        for p in pages:
+            try:
+                j = s.get(f"https://valencia-app-mds.xumo.com/v2/epg/10006/{t:%Y%m%d}/{t.hour // 6}.json?limit=50&offset={p}&f=asset.title&f=asset.descriptions")
+            except Fail:
+                if n == 0:
+                    raise
+                break                     # what is further away isn't there yet
+            for c in j["channels"]:
+                i = own.get(c.get("channelId"))
+                if not i:
+                    continue
+                done.add(i)
+                if p not in ours:
+                    ours.append(p)
+                for q in c.get("schedule") or []:
+                    try:
+                        what = j["assets"][q["assetId"]]
+                        x, y = (datetime.strptime(q[k], "%Y-%m-%dT%H:%M:%S%z").timestamp() for k in ("start", "end"))
+                        d = what.get("descriptions") or {}
+                        s.add(i, x, y, what.get("title"), what.get("episodeTitle"), d.get("large") or d.get("medium") or d.get("small") or d.get("tiny"))
+                    except BAD_SHAPE:
+                        pass
+            if n == 0 and (len(done) == len(own) or p + 50 >= j.get("totalChannels", 0)):
+                break
+        if n == 0:
+            pages = ours
+    s.missing.update("s:" + i for i in own.values() if i not in done)
 
 
 # ---- Together ----
