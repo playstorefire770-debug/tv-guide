@@ -361,11 +361,17 @@ def plex(s, old):
 
 
 def tubi(s, old):
-    text = s.get(TUBI_LIST + "/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u", plain=True)
     before = {c["id"]: c for c in (old.get("t") or {}).get("data") or []}
+    try:
+        text = s.get(TUBI_LIST + "/BuddyChewChew/app-m3u-generator/main/playlists/tubi_all.m3u", plain=True)
+    except Fail as e:                     # somebody else's list, gone since the end of 2026: then the channels that we know already
+        s.say(f"no list of channels ({e}), asking for those of the last run")
+        text = ""
     all_ = {}
     for i, logo, name in re.findall(r'^#EXTINF:.*?tvg-id="([0-9]+)"(?:.*?tvg-logo="([^"]*)")?.*?",(.+)$', text, re.M):
         all_.setdefault(i, {"id": i, "name": name.strip(), "logo": logo, "on": False, "about": ""})
+    for i, c in before.items():           # also those that fell out of that list: what Tubi doesn't play anymore is off
+        all_.setdefault(i, {**c, "on": False})
     some(all_)
     for i, name, logo in (l.split("\t") for l in LOCAL.strip().splitlines()):
         all_.setdefault(i, {"id": i, "name": name, "logo": logo, "on": False, "about": ""})
@@ -655,14 +661,14 @@ def main(folder):
     rows, texts = {}, {}
     for (s, _, *names), (part, error) in zip(kinds, answers):
         if error:
-            if was is None and s.key in "px":
+            if was is None and s.key in "pxtrs":
                 s.say(f"FAILED, {error}")
                 print("Nothing published: the last guide can't be read, so its channels would be lost")
                 return 1
             s.rows, s.texts = {}, {}
             left = keep_old(s.rows, s.texts, old, notes, lambda k: k.startswith(s.key + ":"))
-            # the channels of the first two stay even when their old shows are over: those lists must never go empty
-            if names and old.get(names[0]) and (left or s.key in "pxrs"):
+            # the channels stay even when their old shows are over: those lists must never go empty
+            if names and old.get(names[0]) and (left or s.key in "pxtrs"):
                 part = {n: old[n] for n in names if n in old}
             s.say(f"FAILED, {error}; " + (f"the old part stays, {left} shows aren't over" if left else "no old shows left to keep"))
         elif s.missing:
