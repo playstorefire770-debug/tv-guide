@@ -20,6 +20,7 @@ AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, li
 AT_ONCE, PAUSE, TIMEOUT, TRIES = 6, 0.1, 25, 3
 LONGEST_WAIT = 120   # a service that wants a longer wait is left alone until the next run
 TIME_LIMIT = 720     # seconds for one service
+# The last ones aren't local: they play, but are in no list, so a new repository would never find them.
 # Local stations of the third service: its own list only has those of one region. number, name, logo
 LOCAL = """
 687450	25 News KXXV / KRHD	https://canvas-lb.tubitv.com/opts/nFlppDwdl5Z3Zg==/336146fe-7a27-4e45-ac1c-b4d57c74ca6c/CHgQeDoFMS4xLjlAAQ==
@@ -121,6 +122,13 @@ LOCAL = """
 677785	WXMI FOX 17 West Michigan	https://canvas-lb.tubitv.com/opts/CE2AwcjIeOv_Ug==/9c9a4875-7b0a-4775-bddb-74db27263e61/CHgQeDoFMS4xLjlAAQ==
 578085	WXYZ Detroit 7 Action News	https://canvas-lb.tubitv.com/opts/yG0WnzS_3bm65Q==/9b136cff-e70a-4a55-9cc4-30b318851cef/CHgQeDoFMS4xLjlAAQ==
 603914	WYFF Very S. Carolina 4	https://canvas-lb.tubitv.com/opts/B9WVuUOC1-Ae-Q==/ae1962c4-e4ca-4d39-a640-0ce16a095932/CHgQeDoFMS4xLjlAAQ==
+400000086	Dance Moms	https://canvas-lb.tubitv.com/opts/LG699URBRLDqOQ==/35803cea-97e6-487c-9050-0171abf6c647/CHgQeDoFMS4xLjlAAQ==
+400000094	UnXplained Zone	https://canvas-lb.tubitv.com/opts/2U-aZ93Ctd_a2A==/dfdffa87-f1cf-4849-baab-6d55e3c3f3d6/CHgQeDoFMS4xLjlAAQ==
+400000095	Crime Cults Killers	https://canvas-lb.tubitv.com/opts/BdCf_2WU9Nzvbw==/12e83781-4ab1-491a-826e-8b968c78ec32/CHgQeDoFMS4xLjlAAQ==
+400000096	A&E Crime 360	https://canvas-lb.tubitv.com/opts/PkGioxw_qoRs4Q==/f96dfd36-d049-4c63-ae07-410f192f18b6/CHgQeDoFMS4xLjlAAQ==
+400000097	Torque	https://canvas-lb.tubitv.com/opts/IB-MqRJoj39PYw==/8c846b53-83bc-4c0b-a9c0-ff323c46c057/CHgQeDoFMS4xLjlAAQ==
+400000098	Deal Zone	https://canvas-lb.tubitv.com/opts/rb2kTcyckd-Ltg==/982ab39c-a6a8-472b-9210-3b009956dee1/CHgQeDoFMS4xLjlAAQ==
+400000099	Ax Men	https://canvas-lb.tubitv.com/opts/RruQnZmevLusfA==/279f34be-8b5c-42a1-a7df-e04f01e95693/CHgQeDoFMS4xLjlAAQ==
 """ if not env("GUIDE_XUMO_ALL") else ""
 # The channels of the fourth service that the remote shows (TV_M in its index.html). GUIDE_XUMO_ALL is for the test
 WANTED = set("""9995100 9995102 9995103 99951162 99951163 99951164 99951165 99951166 99951167 99951168 99951180 99951181 99951182 99951183 99951185 99951226 99951227 99951228 99951229 99951238 99951244 99951247 99951255 99951256 99951257 99951259 99951318 99951323 99951459 99951464 99951525 99951547 99951556 99951592 99951610 99991621 99991708""".split()) if not env("GUIDE_XUMO_ALL") else None
