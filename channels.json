@@ -1301,5 +1301,5 @@
 {"id":"sdwdrfernsehen","n":"WDR Fernsehen","k":["Global"],"u":"https://wdr-live.ard-mcdn.de/wdr/live/hls/de/master.m3u8"},
 {"id":"sdweathernews","n":"Weathernews","k":["Global"],"u":"https://rch01e-alive-hls.akamaized.net/38fb45b25cdb05a1/out/v1/4e907bfabc684a1dae10df8431a84d21/index.m3u8"},
 {"id":"sdhrfernsehen","n":"hr-fernsehen","k":["Global"],"u":"https://hrhls.akamaized.net/hls/live/2024525/hrhls/index.m3u8"},
-{"id":"sdrokusports","n":"Roku Sports Channel","k":["Sports"],"u":"https://d3ialx0k0mla2a.cloudfront.net/Roku_Sports_Channel.m3u8","e":"US4500005Z1"}
+{"id":"sdrokusports","n":"24/7 Sports","k":["Sports"],"u":"https://d3ialx0k0mla2a.cloudfront.net/Roku_Sports_Channel.m3u8","e":"US4500005Z1"}
 ]
