@@ -15,6 +15,8 @@ ROKU = env("GUIDE_ROKU", "https://app.roku.com")
 LISTS = env("GUIDE_LISTS", "https://raw.githubusercontent.com")
 LG = env("GUIDE_LG", "https://api.lgchannels.com")
 OLD = env("GUIDE_OLD", "")
+# Our own guides, this one and the backup. They fill each other's gaps in the schedules of the local stations (borrow)
+OURS = env("GUIDE_OURS", "https://raw.githubusercontent.com/playstorefire770-debug/tv-guide/data/guide.json https://raw.githubusercontent.com/backupguides/misc-guides/data/guide.json").split()
 
 AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
 AT_ONCE, PAUSE, TIMEOUT, TRIES = 6, 0.1, 25, 3
@@ -446,6 +448,12 @@ def tubi(s, old):
                 s.rows.pop("t:" + i, None), s.texts.pop("t:" + i, None)
     if gone:
         s.say(f"{len(gone)} forgotten, off for {OFF_DAYS} days: " + ", ".join(gone)[:200])
+    # Which local stations it tells about depends on where this computer is, and GitHub's is somewhere else each time. It doesn't play the others here, but
+    # their schedules are the same everywhere: from the other guide, and what is still to come from the last run (main does that, for all in missing).
+    gaps = {"t:" + i for i, c in all_.items() if not c["on"] and i not in lost}
+    if gaps:
+        s.missing |= gaps
+        borrow(s, gaps)
     return {"t": {"data": list(all_.values())}}
 
 
@@ -731,6 +739,31 @@ def keep_old(rows, texts, old, notes, wanted):
                 if r[0] in said:
                     texts.setdefault(key, {})[r[0]] = said[r[0]]
     return n
+
+
+def borrow(s, keys):
+    """Shows for these channels from our other guide. Whatever is wrong with that one, this run goes on."""
+    n = 0
+    for url in OURS:
+        if url.lower() == OLD.lower():
+            continue
+        q = Service("", "Other guide")     # its own, so that trouble there isn't counted against the service
+        try:
+            g = q.get(url)
+            if not isinstance(g.get("at"), int) or not NOW - 14 * 3600 < g["at"] / 1000 < NOW + 3600:
+                continue
+            said = {}
+            try:
+                said = q.get(urllib.parse.urljoin(url, "details.json"))
+            except Fail:
+                pass                       # then without the descriptions
+            rows, texts = {k: dict(s.rows.get(k) or {}) for k in keys}, {}
+            n += keep_old(rows, texts, {"shows": {k: [[int(a), int(b), str(c), str(d)] for a, b, c, d in l] for k, l in g["shows"].items() if k in keys}}, said, lambda k: True)
+            s.rows.update({k: l for k, l in rows.items() if l})
+            s.texts.update({k: {**(s.texts.get(k) or {}), **l} for k, l in texts.items()})
+        except (Fail, *BAD_SHAPE) as e:
+            s.say(f"the other guide didn't help ({str(e)[:80]})")
+    s.say(f"{len(keys)} local stations aren't given to this computer, {n} of their shows come from the other guide")
 
 
 def main(folder):
