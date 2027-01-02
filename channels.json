@@ -1381,5 +1381,19 @@
 {"id":"sclassicartsshowca","n":"Classic Arts Showcase","u":"https://classicarts.akamaized.net/hls/live/1024257/CAS/master.m3u8","k":["Music"]},
 {"id":"scaliforniamusicch","n":"California Music Channel","u":"https://cmc-ono.amagi.tv/hls/amagi_hls_data_cmcAAAAAA-cmc-ono/CDN/playlist.m3u8","k":["Music"]},
 {"id":"snewsmaxespanol","n":"Newsmax Español","u":"https://n1ottesorkatv.akamaized.net/hls/live/2113795/Live_1/index.m3u8","k":["En Español","News"]},
-{"id":"shealthheronetwork","n":"Health Hero Network","u":"https://6af9b23a.wurl.com/master/319dc4325e352117ff2ba16d22f2fb8968990c39/TG9jYWxOb3dfSGVhbHRoSGVyb19ITFM/playlist.m3u8","k":["Entertainment"]}
+{"id":"shealthheronetwork","n":"Health Hero Network","u":"https://6af9b23a.wurl.com/master/319dc4325e352117ff2ba16d22f2fb8968990c39/TG9jYWxOb3dfSGVhbHRoSGVyb19ITFM/playlist.m3u8","k":["Entertainment"]},
+{"id":"sasrickandmorty","n":"Adult Swim: Rick and Morty","u":"https://adultswim-vodlive.cdn.turner.com/live/rick-and-morty/stream.m3u8","k":["Comedy"]},
+{"id":"sasaquateen","n":"Adult Swim: Aqua Teen Hunger Force","u":"https://adultswim-vodlive.cdn.turner.com/live/aqua-teen/stream.m3u8","k":["Comedy"]},
+{"id":"sasventurebros","n":"Adult Swim: The Venture Bros.","u":"https://adultswim-vodlive.cdn.turner.com/live/venture-bros/stream.m3u8","k":["Comedy"]},
+{"id":"sasofftheair","n":"Adult Swim: Off the Air","u":"https://adultswim-vodlive.cdn.turner.com/live/off-the-air/stream.m3u8","k":["Comedy"]},
+{"id":"sasmetalocalypse","n":"Adult Swim: Metalocalypse","u":"https://adultswim-vodlive.cdn.turner.com/live/metalocalypse/stream.m3u8","k":["Comedy"]},
+{"id":"sasprimal","n":"Adult Swim: Primal","u":"https://adultswim-vodlive.cdn.turner.com/live/primal/stream.m3u8","k":["Sci-Fi + Action"]},
+{"id":"sasrobotchicken","n":"Adult Swim: Robot Chicken","u":"https://adultswim-vodlive.cdn.turner.com/live/robot-chicken/stream.m3u8","k":["Comedy"]},
+{"id":"sassamuraijack","n":"Adult Swim: Samurai Jack","u":"https://adultswim-vodlive.cdn.turner.com/live/samurai-jack/stream.m3u8","k":["Sci-Fi + Action"]},
+{"id":"sasericandre","n":"Adult Swim: The Eric Andre Show","u":"https://adultswim-vodlive.cdn.turner.com/live/eric-andre/stream.m3u8","k":["Comedy"]},
+{"id":"saschannel5","n":"Adult Swim: Channel 5","u":"https://adultswim-vodlive.cdn.turner.com/live/channel-5/stream.m3u8","k":["Comedy"]},
+{"id":"sasinfomercials","n":"Adult Swim: Infomercials","u":"https://adultswim-vodlive.cdn.turner.com/live/infomercials/stream.m3u8","k":["Comedy"]},
+{"id":"sasblackjesus","n":"Adult Swim: Black Jesus","u":"https://adultswim-vodlive.cdn.turner.com/live/black-jesus/stream.m3u8","k":["Comedy"]},
+{"id":"sasypf","n":"Adult Swim: Your Pretty Face Is Going to Hell","u":"https://adultswim-vodlive.cdn.turner.com/live/ypf/stream.m3u8","k":["Comedy"]},
+{"id":"stheshaderoom","n":"The Shade Room","u":"https://stream.ads.ottera.tv/playlist.m3u8?content_livestream=1&network_id=16481","k":["Entertainment"]}
 ]
